@@ -85,7 +85,7 @@ TabbedPane {
                                         leftPadding: 12
                                         rightPadding: 12
                                         gestureHandlers: [
-                                            TapGestureHandler {
+                                            TapHandler {
                                                 onTapped: {
                                                     var card = ListItemData.a;
                                                     if (card && card.toggleable)
@@ -131,7 +131,7 @@ TabbedPane {
                                         leftPadding: 12
                                         rightPadding: 12
                                         gestureHandlers: [
-                                            TapGestureHandler {
+                                            TapHandler {
                                                 onTapped: {
                                                     var card = ListItemData.b;
                                                     if (card && card.toggleable)
@@ -287,7 +287,7 @@ TabbedPane {
                                         textStyle.color: ListItemData.done ? Color.Gray : Color.Default
                                     }
                                     gestureHandlers: [
-                                        TapGestureHandler {
+                                        TapHandler {
                                             onTapped: {
                                                 ha.todoToggle(ListItemData.entity_id, ListItemData.uid,
                                                               !ListItemData.done);
