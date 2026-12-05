@@ -11,12 +11,13 @@
 #include <bb/cascades/ArrayDataModel>
 
 #include "dashboard.h"
+#include "haws.h"
 
 /*
  * HaClient: Home Assistant REST client for habb.
- * - Dashboard tab: the layout comes from app/assets/dashboards.json (fetched
- *   from the HA Lovelace storage by scripts/fetch-dashboards.py); the live
- *   states from /api/states go on top of it. Rows update in place.
+ * - Dashboard tab: the layout is fetched at runtime over the HA websocket
+ *   (lovelace/dashboards/list + lovelace/config), flattened to sections and
+ *   cached in the app data dir; live states from /api/states go on top of it.
  * - To-do tab: lists and items via the todo/* services (REST), list creation
  *   via the local_todo config flow.
  */
@@ -28,8 +29,9 @@ class HaClient : public QObject
     Q_PROPERTY(bb::cascades::ArrayDataModel *todoModel READ todoModel CONSTANT)
     Q_PROPERTY(QString status READ status NOTIFY statusChanged)
     Q_PROPERTY(QString todoStatus READ todoStatus NOTIFY todoStatusChanged)
-    // [{index, title, path}] for the picker sheet
-    Q_PROPERTY(QVariantList dashboards READ dashboards CONSTANT)
+    // [{index, title, path}] for the picker sheet; filled from the cache at
+    // startup and refreshed from the server by reloadLayout()
+    Q_PROPERTY(QVariantList dashboards READ dashboards NOTIFY dashboardsChanged)
     Q_PROPERTY(int dashboardIndex READ dashboardIndex NOTIFY dashboardChanged)
     // [{entity_id, title}] for the add-item sheet
     Q_PROPERTY(QVariantList todoLists READ todoLists NOTIFY todoListsChanged)
@@ -68,6 +70,8 @@ public:
     Q_INVOKABLE void login(const QString &url, const QString &token);
     Q_INVOKABLE void logout();
     Q_INVOKABLE void selectDashboard(int index);
+    // fetch the lovelace layout over the websocket and cache it
+    Q_INVOKABLE void reloadLayout();
 
     Q_INVOKABLE void toggleCard(const QString &entityId, const QString &domain, bool on);
 
@@ -85,6 +89,7 @@ signals:
     void statusChanged();
     void todoStatusChanged();
     void dashboardChanged();
+    void dashboardsChanged();
     void todoListsChanged();
     void editRequested();
     void loggedInChanged();
@@ -98,6 +103,9 @@ private slots:
     void onFlowCreateReply();
     void onFlowFinishReply();
     void onLoginReply();       // GET /api/ result of login()
+    void onWsOpened();
+    void onWsMessage(const QString &json);
+    void onWsFailed(const QString &error);
     void sslIgnore(QNetworkReply *reply);
 
 private:
@@ -109,7 +117,11 @@ private:
     void setStatus(const QString &status);
     void setTodoStatus(const QString &status);
     void getStates();
-    bool loadDashboardLayout();
+    // from the cache; *stale reports whether a reload is due
+    bool loadDashboardLayout(bool *stale);
+    void saveLayoutCache();
+    void applyDashboards(const QVariantList &dashboards);
+    void finishLayoutFetch();
     void rebuildDashboardRows();
     void syncModel(bb::cascades::ArrayDataModel *model, const QList<QVariantMap> &rows, bool inPlace);
     void post(const QString &path, const QByteArray &body, const char *member);
@@ -125,9 +137,18 @@ private:
     QString m_status;
     QString m_todoStatus;
 
-    QVariant m_dashboards;   // parsed dashboards.json
+    QVariant m_dashboards;   // cached/fetched layout: {dashboards: [...]}
     QVariantList m_sections; // sections of the selected dashboard
     int m_dashboardIndex;
+
+    // layout fetch over the websocket
+    HaWs *m_ws;
+    bool m_layoutFetching;
+    bool m_layoutStale;
+    int m_wsNextId;          // id of the next websocket command
+    QVariantList m_wsMeta;   // [{path, title}] in list order
+    QList<QVariantMap> m_wsConfigs; // fetched lovelace configs
+    int m_wsPending;
 
     QList<QVariantMap> m_rows;      // dashboard rows (Dash::)
     QList<QVariantMap> m_todoRows;  // todo rows (Dash::)

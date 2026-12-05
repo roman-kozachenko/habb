@@ -13,6 +13,7 @@
 #include <cstdio>
 
 #include "dashboard.h"
+#include "ws-framing.h"
 
 using namespace Dash;
 
@@ -261,6 +262,115 @@ static void test_normalizeBaseUrl()
     check("scheme only rejected", Dash::normalizeBaseUrl("https://").isEmpty());
 }
 
+// small helper: two-entry QVariantMap
+static QVariantMap vm(const QString &k1, const QVariant &v1,
+                      const QString &k2 = QString(),
+                      const QVariant &v2 = QVariant())
+{
+    QVariantMap m;
+    m[k1] = v1;
+    if (!k2.isEmpty())
+        m[k2] = v2;
+    return m;
+}
+
+static void test_flattenView()
+{
+    std::printf("flattenView:\n");
+    // modern sections view
+    QVariantMap block1;
+    block1["cards"] = QVariantList()
+        << QVariant(vm("type", "heading", "heading", "Kitchen"))
+        << QVariant(vm("type", "entities",
+                       "entities", QVariantList() << QVariant("light.a")));
+    QVariantMap block2;
+    block2["cards"] = QVariantList()
+        << QVariant(vm("type", "heading", "heading", "Chips"))
+        << QVariant(vm("type", "glance-chips-card",
+                       "chips", QVariantList()
+                       << QVariant(vm("entity", "switch.b"))
+                       << QVariant("junk")));
+    QVariantMap view;
+    view["sections"] = QVariantList() << QVariant(block1) << QVariant(block2);
+
+    const QVariantList secs = Dash::flattenView(view);
+    check("sections count (empty dropped)", secs.size() == 2, QString::number(secs.size()));
+    check("heading title", secs[0].toMap()["title"].toString() == "Kitchen");
+    check("section entities", secs[0].toMap()["entities"].toList().size() == 1);
+    check("chips entities", secs[1].toMap()["entities"].toList().size() == 1);
+
+    // legacy view: stack unwraps, title from card or type
+    QVariantMap stack = vm("type", "vertical-stack",
+                           "cards", QVariantList()
+                           << QVariant(vm("type", "entity", "entity", "switch.one")));
+    QVariantMap legacy;
+    QVariantList legacyCards;
+    legacyCards << QVariant(vm("type", "entities", "title", "Rooms"))
+                << QVariant(stack);
+    legacy["cards"] = legacyCards;
+    const QVariantList lsecs = Dash::flattenView(legacy);
+    check("legacy: 2 sections", lsecs.size() == 2, QString::number(lsecs.size()));
+    check("legacy title", lsecs[0].toMap()["title"].toString() == "Rooms");
+    check("legacy stack unwrapped",
+          lsecs[1].toMap()["entities"].toList().size() == 1
+          && lsecs[1].toMap()["entities"].toList()[0].toMap()["entity_id"].toString()
+             == "switch.one");
+
+    // badges
+    QVariantMap badges;
+    badges["badges"] = QVariantList() << QVariant("sensor.one") << QVariant(42);
+    badges["cards"] = QVariantList()
+            << QVariant(vm("type", "entities",
+                           "entities", QVariantList() << QVariant("light.d")));
+    const QVariantList bsecs = Dash::flattenView(badges);
+    check("badges first", bsecs.size() == 2
+          && bsecs[0].toMap()["title"].toString() == "Badges");
+    check("badges strings only",
+          bsecs[0].toMap()["entities"].toList().size() == 1);
+}
+
+static void test_ws_framing()
+{
+    std::printf("ws framing:\n");
+    int opcode = 0;
+    QByteArray payload;
+
+    // client frame round-trip through takeServerFrame (it unmasks)
+    QByteArray frame = WsFraming::clientFrame("\"hello\"", 0x11223344u);
+    check("client frame parses", WsFraming::takeServerFrame(&frame, &opcode, &payload));
+    check("client frame opcode text", opcode == WsFraming::OpText);
+    check("client frame payload", payload == "\"hello\"");
+    check("client frame drained", frame.isEmpty());
+
+    // 16-bit length path
+    QByteArray longPayload(300, 'x');
+    frame = WsFraming::clientFrame(longPayload, 0x01020304u);
+    check("16-bit frame parses", WsFraming::takeServerFrame(&frame, &opcode, &payload));
+    check("16-bit payload", payload == longPayload);
+
+    // a partial frame is not consumed
+    QByteArray partial;
+    partial.append(static_cast<char>(0x81));
+    partial.append(static_cast<char>(5));
+    partial.append("hel");
+    check("partial frame rejected", !WsFraming::takeServerFrame(&partial, &opcode, &payload));
+
+    // server frame, unmasked
+    QByteArray server;
+    server.append(static_cast<char>(0x81));
+    server.append(static_cast<char>(5));
+    server.append("hello");
+    check("server frame parses", WsFraming::takeServerFrame(&server, &opcode, &payload));
+    check("server frame payload", payload == "hello");
+
+    // ping opcode
+    QByteArray ping;
+    ping.append(static_cast<char>(0x89));
+    ping.append(static_cast<char>(0));
+    check("ping frame", WsFraming::takeServerFrame(&ping, &opcode, &payload)
+          && opcode == WsFraming::OpPing);
+}
+
 int main()
 {
     test_buildRows();
@@ -268,6 +378,8 @@ int main()
     test_todoRows();
     test_domains();
     test_normalizeBaseUrl();
+    test_flattenView();
+    test_ws_framing();
     std::printf("\n%s\n", g_failed ? "TESTS FAILED" : "all tests passed");
     return g_failed ? 1 : 0;
 }

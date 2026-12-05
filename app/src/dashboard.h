@@ -8,6 +8,7 @@
  * the host: tests/test_dashboard.cpp exercises it during the build.
  */
 #include <QHash>
+#include <QPair>
 #include <QList>
 #include <QVariant>
 #include <QVariantMap>
@@ -52,6 +53,20 @@ QVariantMap entityCard(const QString &entityId, const QString &customName,
 
 // Trim, drop the trailing slash, require scheme://host. Empty when unusable.
 QString normalizeBaseUrl(const QString &url);
+
+// --- lovelace config -> sections (runtime fetch, replaces the build-time
+//     dashboards.json; mirrors scripts/fetch-dashboards.py) ------------------
+
+// One view -> [{"title", "entities": [{"entity_id", "name"}]}]:
+// - modern sections views: every block is a section, a "heading" card in it
+//   gives the title, chips contribute their entities;
+// - legacy views: each card becomes its own section;
+// - string badges become a leading "Badges" section;
+// - empty sections (no title and no entities) are dropped.
+QVariantList flattenView(const QVariantMap &view);
+
+// entities of one card -> [(entity_id, name)]; stacks/grid unwrap recursively
+QList<QPair<QString, QString> > cardEntities(const QVariantMap &card);
 
 } // namespace Dash
 

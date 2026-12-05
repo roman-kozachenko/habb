@@ -4,8 +4,7 @@
 # (Tengram's scripts/build-app.sh pattern). Fails on the first error.
 #
 # Requires locally (not in the repo):
-#   ~/.config/habb/creds.yaml       url: / token: lines
-#   app/assets/dashboards.json      python3 scripts/fetch-dashboards.py
+#   ~/.config/habb/creds.yaml       url: / token: lines (optional seed)
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 IMAGE=${BB10_NDK_IMAGE:-yamsergey/bb10-ndk:0.6}
@@ -20,10 +19,9 @@ else
 	echo "build.sh: $CREDS not found — building without bundled creds (login form will be used)"
 	rm -f "$ROOT/app/assets/creds.yaml"
 fi
-if [ ! -f "$ROOT/app/assets/dashboards.json" ]; then
-	echo "build.sh: app/assets/dashboards.json missing: run scripts/fetch-dashboards.py" >&2
-	exit 1
-fi
+# dashboards are fetched at runtime over the websocket and cached on the phone;
+# a stale bundled dashboards.json would only confuse, so it is not required
+rm -f "$ROOT/app/assets/dashboards.json"
 
 echo "== host tests (python) =="
 python3 "$ROOT/tests/run-tests.py"

@@ -358,6 +358,12 @@ TabbedPane {
                             dashboardSheet.close();
                         }
                     }
+                    acceptAction: ActionItem {
+                        title: "Reload layout"
+                        onTriggered: {
+                            ha.reloadLayout();
+                        }
+                    }
                 }
                 Container {
                     topPadding: 10
@@ -382,6 +388,13 @@ TabbedPane {
                 }
                 onCreationCompleted: {
                     dashboardPickerModel.append(ha.dashboards);
+                }
+                Connections {
+                    target: ha
+                    onDashboardsChanged: {
+                        dashboardPickerModel.clear();
+                        dashboardPickerModel.append(ha.dashboards);
+                    }
                 }
             }
         },

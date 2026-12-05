@@ -3,6 +3,8 @@
 #include <QDir>
 #include <QFile>
 #include <QTimer>
+#include <QDateTime>
+#include <QBuffer>
 #include <QNetworkRequest>
 
 #include <bb/data/JsonDataAccess>
@@ -11,6 +13,8 @@ using namespace bb::cascades;
 using bb::data::JsonDataAccess;
 
 static const int TodoRefreshDelayMs = 600;
+// reload the layout from the server at most this often (ms)
+static const qint64 LayoutCacheTtlMs = 6 * 3600 * 1000;
 
 HaClient::HaClient(QObject *parent)
     : QObject(parent)
@@ -18,8 +22,14 @@ HaClient::HaClient(QObject *parent)
     , m_todoModel(new ArrayDataModel(this))
     , m_dashboardIndex(0)
     , m_pendingTodoLists(0)
+    , m_ws(0)
+    , m_layoutFetching(false)
+    , m_layoutStale(true)
+    , m_wsNextId(1)
+    , m_wsPending(0)
     , m_loggedIn(false)
 {
+    qsrand(static_cast<uint>(QDateTime::currentMSecsSinceEpoch() & 0x7fffffff));
 }
 
 ArrayDataModel *HaClient::model() { return m_model; }
@@ -216,16 +226,232 @@ void HaClient::logout()
     setStatus(QLatin1String("logged out"));
 }
 
-bool HaClient::loadDashboardLayout()
+// Layout cache: {fetched_at: epoch-ms, dashboards: [...]} in the app data dir.
+// The cached layout is always used (so the app works offline and starts fast);
+// *stale says whether it is old enough to refetch.
+bool HaClient::loadDashboardLayout(bool *stale)
 {
-    if (!m_dashboards.isNull())
+    *stale = true;
+    if (!m_dashboards.isNull()) { // already loaded this run
+        *stale = m_layoutStale;
         return true;
-    QFile file(QDir::currentPath() + "/app/native/assets/dashboards.json");
-    if (!file.open(QIODevice::ReadOnly))
-        return false;
+    }
+    const QString cache = QDir::homePath() + QLatin1String("/dashboards-cache.json");
+    QFile file(cache);
+    if (file.open(QIODevice::ReadOnly)) {
+        JsonDataAccess jda;
+        const QVariantMap root = jda.load(&file).toMap();
+        if (!jda.hasError() && root.contains(QLatin1String("dashboards"))) {
+            const qint64 at = root.value(QLatin1String("fetched_at")).toLongLong();
+            m_dashboards = root;
+            m_layoutStale = (at <= 0)
+                    || (QDateTime::currentMSecsSinceEpoch() - at) > LayoutCacheTtlMs;
+            *stale = m_layoutStale;
+            return true;
+        }
+    }
+    // fallback: a dashboards.json bundled into the bar (stale by definition)
+    QFile bundled(QDir::currentPath() + QLatin1String("/app/native/assets/dashboards.json"));
+    if (bundled.open(QIODevice::ReadOnly)) {
+        JsonDataAccess jda;
+        const QVariantMap root = jda.load(&bundled).toMap();
+        if (!jda.hasError() && root.contains(QLatin1String("dashboards"))) {
+            m_dashboards = root;
+            return true;
+        }
+    }
+    return false;
+}
+
+void HaClient::saveLayoutCache()
+{
+    QVariantMap root = m_dashboards.toMap();
+    root[QLatin1String("fetched_at")] =
+            QString::number(QDateTime::currentMSecsSinceEpoch());
+    m_dashboards = root;
+    QFile file(QDir::homePath() + QLatin1String("/dashboards-cache.json"));
+    if (file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+        JsonDataAccess jda;
+        jda.save(QVariant(root), &file);
+    }
+}
+
+// Replace the layout, rebuild the visible rows, remember to the cache.
+void HaClient::applyDashboards(const QVariantList &dashboards)
+{
+    QVariantMap root;
+    root[QLatin1String("dashboards")] = dashboards;
+    m_dashboards = root;
+    emit dashboardsChanged();
+    rebuildDashboardRows();
+    m_rows = Dash::buildRows(m_sections, m_states);
+    syncModel(m_model, m_rows, false);
+    saveLayoutCache();
+}
+
+void HaClient::reloadLayout()
+{
+    if (m_url.isEmpty() || m_layoutFetching)
+        return;
+    m_layoutFetching = true;
+    m_wsMeta.clear();
+    m_wsConfigs.clear();
+    m_wsPending = 0;
+    m_wsNextId = 1;
+    if (!m_ws) {
+        m_ws = new HaWs(this);
+        connect(m_ws, SIGNAL(opened()), this, SLOT(onWsOpened()));
+        connect(m_ws, SIGNAL(message(QString)), this, SLOT(onWsMessage(QString)));
+        connect(m_ws, SIGNAL(failed(QString)), this, SLOT(onWsFailed(QString)));
+    }
+    setStatus(QLatin1String("fetching dashboards..."));
+    m_ws->start(m_url, m_token);
+}
+
+void HaClient::onWsOpened()
+{
+    m_ws->sendText(QString::fromLatin1("{\"type\":\"auth\",\"access_token\":\"%1\"}")
+                   .arg(m_token));
+}
+
+void HaClient::onWsMessage(const QString &jsonIn)
+{
     JsonDataAccess jda;
-    m_dashboards = jda.load(&file);
-    return !jda.hasError() && m_dashboards.canConvert<QVariantMap>();
+    QByteArray raw = jsonIn.toUtf8();
+    QBuffer buffer(&raw);
+    buffer.open(QIODevice::ReadOnly);
+    const QVariantMap msg = jda.load(&buffer).toMap();
+    const QString type = msg.value(QLatin1String("type")).toString();
+    const int id = msg.value(QLatin1String("id")).toInt();
+
+    if (type == QLatin1String("auth_required")) {
+        m_ws->sendText(QString::fromLatin1("{\"type\":\"auth\",\"access_token\":\"%1\"}")
+                       .arg(m_token));
+        return;
+    }
+    if (type == QLatin1String("auth_ok")) {
+        m_ws->sendText(QString::fromLatin1("{\"id\":1,\"type\":\"lovelace/dashboards/list\"}"));
+        return;
+    }
+    if (type == QLatin1String("auth_invalid")) {
+        onWsFailed(QLatin1String("token rejected by HA"));
+        setLoginError(QLatin1String("Token rejected (401)"));
+        setLoggedIn(false);
+        return;
+    }
+    if (type != QLatin1String("result"))
+        return;
+
+    const bool success = msg.value(QLatin1String("success")).toBool();
+    if (id == 1) { // dashboards list
+        if (!success) { onWsFailed(QLatin1String("dashboards list failed")); return; }
+        const QList<QVariant> list = msg.value(QLatin1String("result")).toList();
+        for (int i = 0; i < list.size(); ++i) {
+            const QVariantMap d = list.at(i).toMap();
+            QVariantMap meta;
+            meta[QLatin1String("path")] = d.value(QLatin1String("url_path")).toString();
+            meta[QLatin1String("title")] = d.value(QLatin1String("title")).toString();
+            m_wsMeta.append(meta);
+        }
+        m_wsPending = m_wsMeta.size();
+        // the config responses carry ids 2..2+N-1, index = id - 2
+        m_wsNextId = 2;
+        for (int i = 0; i < m_wsMeta.size(); ++i) {
+            const QString path = m_wsMeta.at(i).toMap()
+                    .value(QLatin1String("path")).toString();
+            if (path == QLatin1String("lovelace")) {
+                m_ws->sendText(QString::fromLatin1("{\"id\":%1,\"type\":\"lovelace/config\"}")
+                               .arg(m_wsNextId++));
+            } else {
+                m_ws->sendText(QString::fromLatin1(
+                        "{\"id\":%1,\"type\":\"lovelace/config\",\"url_path\":\"%2\"}")
+                        .arg(m_wsNextId++).arg(path));
+            }
+        }
+        return;
+    }
+
+    // a config response: id - 2 is the index in m_wsMeta
+    const int index = id - 2;
+    if (index < 0 || index >= m_wsMeta.size())
+        return;
+    if (success)
+        m_wsConfigs.append(msg.value(QLatin1String("result")).toMap());
+    else
+        m_wsConfigs.append(QVariantMap()); // keep index alignment
+    if (--m_wsPending > 0)
+        return;
+    finishLayoutFetch();
+}
+
+void HaClient::finishLayoutFetch()
+{
+    m_layoutFetching = false;
+    m_layoutStale = false;
+    QVariantList out;
+    for (int i = 0; i < m_wsMeta.size(); ++i) {
+        if (i >= m_wsConfigs.size())
+            break;
+        const QVariantMap config = m_wsConfigs.at(i);
+        const QVariantMap meta = m_wsMeta.at(i).toMap();
+        const QList<QVariant> views = config.value(QLatin1String("views")).toList();
+        QVariantList outViews;
+        for (int v = 0; v < views.size(); ++v) {
+            QVariantMap outView;
+            outView[QLatin1String("title")] = views.at(v).toMap()
+                    .value(QLatin1String("title")).toString();
+            outView[QLatin1String("sections")] =
+                    Dash::flattenView(views.at(v).toMap());
+            outViews.append(QVariant(outView));
+        }
+        if (outViews.isEmpty())
+            continue; // panel-type dashboard (e.g. map): nothing to render
+        QVariantMap outDash;
+        outDash[QLatin1String("title")] = meta.value(QLatin1String("title"));
+        outDash[QLatin1String("path")] = meta.value(QLatin1String("path"));
+        outDash[QLatin1String("views")] = outViews;
+        out.append(QVariant(outDash));
+    }
+    if (out.isEmpty()) {
+        setStatus(QLatin1String("no renderable dashboards found"));
+        return;
+    }
+    m_ws->stop();
+    applyDashboards(out);
+    setStatus(QLatin1String("layout updated"));
+}
+
+void HaClient::onWsFailed(const QString &error)
+{
+    if (!m_layoutFetching)
+        return;
+    m_layoutFetching = false;
+    m_ws->stop();
+    if (m_dashboards.isNull())
+        setStatus(QLatin1String("layout fetch failed: ") + error);
+    else
+        setStatus(QLatin1String("layout refresh failed, using cache"));
+}
+
+void HaClient::refresh()
+{
+    QString error;
+    if (!loadCreds(&m_url, &m_token, &error)) {
+        setStatus(error);
+        return;
+    }
+    bool stale = false;
+    if (!loadDashboardLayout(&stale)) {
+        // nothing cached yet: the websocket fetch will build the rows
+        setStatus(QLatin1String("fetching dashboards..."));
+        getStates();
+        reloadLayout();
+        return;
+    }
+    setStatus(QLatin1String("loading..."));
+    getStates();
+    if (stale)
+        reloadLayout();
 }
 
 void HaClient::sslIgnore(QNetworkReply *reply)
@@ -297,21 +523,6 @@ void HaClient::selectDashboard(int index)
     syncModel(m_model, m_rows, false);
     // states are cached; rows are already fresh
     setStatus(QLatin1String("dashboard switched"));
-}
-
-void HaClient::refresh()
-{
-    QString error;
-    if (!loadCreds(&m_url, &m_token, &error)) {
-        setStatus(error);
-        return;
-    }
-    if (!loadDashboardLayout()) {
-        setStatus(QLatin1String("dashboards.json not found: run scripts/fetch-dashboards.py"));
-        return;
-    }
-    setStatus(QLatin1String("loading..."));
-    getStates();
 }
 
 void HaClient::getStates()
@@ -469,6 +680,19 @@ void HaClient::onTodoListReply()
     syncModel(m_todoModel, m_todoRows, m_todoRows.size() == before);
     setTodoStatus(QLatin1String("ok"));
     emit todoListsChanged();
+}
+
+void HaClient::onTodoMutationReply()
+{
+    QNetworkReply *reply = qobject_cast<QNetworkReply *>(sender());
+    if (!reply)
+        return;
+    reply->deleteLater();
+    if (reply->error() != QNetworkReply::NoError) {
+        setTodoStatus(QString::fromLatin1("todo error: %1").arg(reply->errorString()));
+        return;
+    }
+    afterTodoMutation();
 }
 
 void HaClient::afterTodoMutation()

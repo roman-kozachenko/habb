@@ -204,4 +204,120 @@ QString normalizeBaseUrl(const QString &url)
     return u;
 }
 
+// --- lovelace config flattening (mirrors scripts/fetch-dashboards.py) ------
+
+QList<QPair<QString, QString> > cardEntities(const QVariantMap &card)
+{
+    QList<QPair<QString, QString> > out;
+    const QString type = card.value(QLatin1String("type")).toString();
+    if (type == QLatin1String("horizontal-stack")
+            || type == QLatin1String("vertical-stack")
+            || type == QLatin1String("grid")) {
+        const QList<QVariant> cards = card.value(QLatin1String("cards")).toList();
+        for (int i = 0; i < cards.size(); ++i) {
+            if (cards.at(i).canConvert<QVariantMap>())
+                out += cardEntities(cards.at(i).toMap());
+        }
+        return out;
+    }
+    const QList<QVariant> ents = card.value(QLatin1String("entities")).toList();
+    for (int i = 0; i < ents.size(); ++i) {
+        if (ents.at(i).type() == QVariant::String) {
+            out.append(qMakePair(ents.at(i).toString(), QString()));
+        } else {
+            const QVariantMap e = ents.at(i).toMap();
+            const QString id = e.value(QLatin1String("entity_id")).toString();
+            if (!id.isEmpty())
+                out.append(qMakePair(id,
+                        e.value(QLatin1String("name")).toString()));
+        }
+    }
+    if (out.isEmpty() && card.contains(QLatin1String("entity"))) {
+        out.append(qMakePair(card.value(QLatin1String("entity")).toString(),
+                card.value(QLatin1String("name")).toString()));
+    }
+    return out;
+}
+
+static void pushSection(QVariantList *sections, const QString &title,
+                        const QList<QPair<QString, QString> > &entities)
+{
+    if (entities.isEmpty() && title.isEmpty())
+        return;
+    QVariantList ents;
+    for (int i = 0; i < entities.size(); ++i) {
+        QVariantMap e;
+        e[QLatin1String("entity_id")] = entities.at(i).first;
+        e[QLatin1String("name")] = entities.at(i).second;
+        ents.append(QVariant(e));
+    }
+    QVariantMap sec;
+    sec[QLatin1String("title")] = title;
+    sec[QLatin1String("entities")] = ents;
+    sections->append(QVariant(sec));
+}
+
+QVariantList flattenView(const QVariantMap &view)
+{
+    QVariantList sections;
+
+    const QList<QVariant> badges = view.value(QLatin1String("badges")).toList();
+    QList<QPair<QString, QString> > badgeEnts;
+    for (int i = 0; i < badges.size(); ++i) {
+        if (badges.at(i).type() == QVariant::String)
+            badgeEnts.append(qMakePair(badges.at(i).toString(), QString()));
+    }
+    pushSection(&sections, badgeEnts.isEmpty() ? QString()
+                : QString::fromLatin1("Badges"), badgeEnts);
+
+    const QList<QVariant> blocks = view.value(QLatin1String("sections")).toList();
+    if (blocks.isEmpty()) {
+        // legacy view: each card is its own section
+        const QList<QVariant> cards = view.value(QLatin1String("cards")).toList();
+        for (int i = 0; i < cards.size(); ++i) {
+            if (!cards.at(i).canConvert<QVariantMap>())
+                continue;
+            const QVariantMap card = cards.at(i).toMap();
+            QString title = card.value(QLatin1String("title")).toString();
+            if (title.isEmpty())
+                title = card.value(QLatin1String("type")).toString();
+            pushSection(&sections, title, cardEntities(card));
+        }
+        return sections;
+    }
+
+    // modern sections view
+    for (int b = 0; b < blocks.size(); ++b) {
+        if (!blocks.at(b).canConvert<QVariantMap>())
+            continue;
+        QString title;
+        QList<QPair<QString, QString> > ents;
+        const QList<QVariant> cards = blocks.at(b).toMap().value(QLatin1String("cards")).toList();
+        for (int i = 0; i < cards.size(); ++i) {
+            if (!cards.at(i).canConvert<QVariantMap>())
+                continue;
+            const QVariantMap card = cards.at(i).toMap();
+            const QString type = card.value(QLatin1String("type")).toString();
+            if (type == QLatin1String("heading")) {
+                if (title.isEmpty())
+                    title = card.value(QLatin1String("heading")).toString();
+                continue;
+            }
+            if (type.endsWith(QLatin1String("chips-card"))) {
+                const QList<QVariant> chips = card.value(QLatin1String("chips")).toList();
+                for (int c = 0; c < chips.size(); ++c) {
+                    const QVariantMap chip = chips.at(c).toMap();
+                    const QString e = chip.value(QLatin1String("entity")).toString();
+                    if (!e.isEmpty())
+                        ents.append(qMakePair(e, QString()));
+                }
+                continue;
+            }
+            ents += cardEntities(card);
+        }
+        pushSection(&sections, title, ents);
+    }
+    return sections;
+}
+
 } // namespace Dash
