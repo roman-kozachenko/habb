@@ -11,13 +11,15 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 IMAGE=${BB10_NDK_IMAGE:-yamsergey/bb10-ndk:0.6}
 TESTIMAGE=habb-build:1
 
-# credentials are bundled into the bar; they are not part of the repo
+# credentials are bundled into the bar only if they exist locally; without
+# them the app shows the in-app login form instead. Not part of the repo.
 CREDS=${HABB_CREDS:-$HOME/.config/habb/creds.yaml}
-if [ ! -f "$CREDS" ]; then
-	echo "build.sh: $CREDS not found (set HABB_CREDS)" >&2
-	exit 1
+if [ -f "$CREDS" ]; then
+	cp "$CREDS" "$ROOT/app/assets/creds.yaml"
+else
+	echo "build.sh: $CREDS not found — building without bundled creds (login form will be used)"
+	rm -f "$ROOT/app/assets/creds.yaml"
 fi
-cp "$CREDS" "$ROOT/app/assets/creds.yaml"
 if [ ! -f "$ROOT/app/assets/dashboards.json" ]; then
 	echo "build.sh: app/assets/dashboards.json missing: run scripts/fetch-dashboards.py" >&2
 	exit 1

@@ -25,6 +25,7 @@ Q_DECL_EXPORT int main(int argc, char **argv)
     if (!root)
         return 1;
     app.setScene(root);
+    ha.init(); // load or ask for credentials after the scene is up
 
     return Application::exec();
 }

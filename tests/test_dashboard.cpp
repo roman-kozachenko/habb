@@ -241,12 +241,33 @@ static void test_domains()
           && !iconFor("unknown").isEmpty());
 }
 
+static void test_normalizeBaseUrl()
+{
+    std::printf("normalizeBaseUrl:\n");
+    check("plain url", Dash::normalizeBaseUrl("https://ha.example.com")
+          == "https://ha.example.com");
+    check("trailing slash removed", Dash::normalizeBaseUrl("https://ha.example.com/")
+          == "https://ha.example.com");
+    check("many slashes removed", Dash::normalizeBaseUrl("https://ha.example.com///")
+          == "https://ha.example.com");
+    check("whitespace trimmed", Dash::normalizeBaseUrl("  https://ha.example.com  ")
+          == "https://ha.example.com");
+    check("port kept", Dash::normalizeBaseUrl("http://192.168.1.2:8123")
+          == "http://192.168.1.2:8123");
+    check("path kept", Dash::normalizeBaseUrl("https://ha.example.com/ha")
+          == "https://ha.example.com/ha");
+    check("no scheme rejected", Dash::normalizeBaseUrl("ha.example.com").isEmpty());
+    check("empty rejected", Dash::normalizeBaseUrl("   ").isEmpty());
+    check("scheme only rejected", Dash::normalizeBaseUrl("https://").isEmpty());
+}
+
 int main()
 {
     test_buildRows();
     test_applyStates();
     test_todoRows();
     test_domains();
+    test_normalizeBaseUrl();
     std::printf("\n%s\n", g_failed ? "TESTS FAILED" : "all tests passed");
     return g_failed ? 1 : 0;
 }

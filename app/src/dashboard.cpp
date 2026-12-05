@@ -189,4 +189,19 @@ int applyTodoItems(QList<QVariantMap> *rows,
     return changed;
 }
 
+// Trim, drop the trailing slash, require scheme://host. Returns an empty
+// string when the url is unusable.
+QString normalizeBaseUrl(const QString &url)
+{
+    QString u = url.trimmed();
+    while (u.endsWith(QLatin1Char('/')))
+        u.chop(1);
+    const int sep = u.indexOf(QLatin1String("://"));
+    if (sep <= 0 || sep + 3 >= u.size())
+        return QString();
+    if (u.mid(sep + 3).contains(QLatin1String("://")))
+        return QString();
+    return u;
+}
+
 } // namespace Dash

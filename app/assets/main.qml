@@ -177,6 +177,14 @@ TabbedPane {
                     onTriggered: {
                         dashboardSheet.open();
                     }
+                },
+                ActionItem {
+                    title: "Log out"
+                    ActionBar.placement: ActionBarPlacement.InOverflow
+                    onTriggered: {
+                        ha.logout();
+                        loginSheet.open();
+                    }
                 }
             ]
         }
@@ -323,6 +331,14 @@ TabbedPane {
                     ActionBar.placement: ActionBarPlacement.InOverflow
                     onTriggered: {
                         newListSheet.open();
+                    }
+                },
+                ActionItem {
+                    title: "Log out"
+                    ActionBar.placement: ActionBarPlacement.InOverflow
+                    onTriggered: {
+                        ha.logout();
+                        loginSheet.open();
                     }
                 }
             ]
@@ -512,6 +528,54 @@ TabbedPane {
             }
         },
 
+        // ---- login (shown at first start or after Log out) ----
+        Sheet {
+            id: loginSheet
+            Page {
+                titleBar: TitleBar {
+                    title: "Sign in"
+                    acceptAction: ActionItem {
+                        title: "Log in"
+                        onTriggered: {
+                            ha.login(loginUrlField.text, loginTokenField.text);
+                        }
+                    }
+                }
+                Container {
+                    topPadding: 30
+                    leftPadding: 20
+                    rightPadding: 20
+                    Label {
+                        text: "Home Assistant server"
+                        textStyle.base: SystemDefaults.TextStyles.SmallText
+                        textStyle.color: Color.Gray
+                    }
+                    TextField {
+                        id: loginUrlField
+                        hintText: "https://ha.example.com"
+                        text: ha.loginUrl
+                    }
+                    Label {
+                        text: "Long-lived access token"
+                        textStyle.base: SystemDefaults.TextStyles.SmallText
+                        textStyle.color: Color.Gray
+                    }
+                    TextField {
+                        id: loginTokenField
+                        hintText: "eyJ..."
+                        echoMode: TextInput.Password
+                    }
+                    Label {
+                        visible: ha.loginError != ""
+                        text: ha.loginError
+                        textStyle.base: SystemDefaults.TextStyles.BodyText
+                        textStyle.color: Color.Red
+                        topMargin: 20
+                    }
+                }
+            }
+        },
+
         // opened from C++ when a context action asks to edit an item
         Connections {
             target: ha
@@ -522,7 +586,17 @@ TabbedPane {
         }
     ]
 
+    onLoggedInChanged: {
+        if (ha.loggedIn)
+            loginSheet.close();
+        else
+            loginSheet.open();
+    }
+
     onCreationCompleted: {
-        ha.refresh();
+        if (ha.loggedIn)
+            ha.refresh();
+        else
+            loginSheet.open();
     }
 }

@@ -48,6 +48,11 @@ QString iconFor(const QString &domain);
 QVariantMap entityCard(const QString &entityId, const QString &customName,
                        const QHash<QString, QVariantMap> &states);
 
+// --- login -----------------------------------------------------------------
+
+// Trim, drop the trailing slash, require scheme://host. Empty when unusable.
+QString normalizeBaseUrl(const QString &url);
+
 } // namespace Dash
 
 #endif

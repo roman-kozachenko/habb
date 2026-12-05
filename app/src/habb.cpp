@@ -18,6 +18,7 @@ HaClient::HaClient(QObject *parent)
     , m_todoModel(new ArrayDataModel(this))
     , m_dashboardIndex(0)
     , m_pendingTodoLists(0)
+    , m_loggedIn(false)
 {
 }
 
@@ -66,19 +67,12 @@ void HaClient::setTodoStatus(const QString &status)
     }
 }
 
-// The minimal YAML we ship: "  url: <value>" and "  token: <value>" under "creds:".
-bool HaClient::loadCreds(QString *url, QString *token, QString *error)
+// The minimal creds file: "url: <value>" and "token: <value>" lines.
+static bool parseCredsFile(const QString &path, QString *url, QString *token)
 {
-    if (!m_url.isEmpty()) { // already loaded
-        *url = m_url;
-        *token = m_token;
-        return true;
-    }
-    QFile file(QDir::currentPath() + "/app/native/assets/creds.yaml");
-    if (!file.open(QIODevice::ReadOnly)) {
-        *error = QLatin1String("creds.yaml not found");
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly))
         return false;
-    }
     while (!file.atEnd()) {
         const QString line = QString::fromUtf8(file.readLine()).trimmed();
         if (line.startsWith(QLatin1String("url:")))
@@ -86,13 +80,140 @@ bool HaClient::loadCreds(QString *url, QString *token, QString *error)
         else if (line.startsWith(QLatin1String("token:")))
             *token = line.mid(6).trimmed();
     }
-    if (url->isEmpty() || token->isEmpty()) {
-        *error = QLatin1String("creds.yaml: url or token missing");
-        return false;
+    return !url->isEmpty() && !token->isEmpty();
+}
+
+// Where the login flow persists the credentials (the app's data directory,
+// survives updates).
+static QString credsStorePath()
+{
+    return QDir::homePath() + QLatin1String("/.habb-creds");
+}
+
+void HaClient::saveCreds()
+{
+    QFile file(credsStorePath());
+    if (file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+        file.write(QString::fromLatin1("url: %1\ntoken: %2\n")
+                   .arg(m_url, m_token).toUtf8());
     }
-    m_url = *url;
-    m_token = *token;
-    return true;
+}
+
+void HaClient::dropCreds()
+{
+    QFile::remove(credsStorePath());
+}
+
+// Credentials come from, in order: the already loaded values, the login
+// flow's saved store, and finally the creds.yaml bundled into the bar
+// (which then migrates into the store).
+bool HaClient::loadCreds(QString *url, QString *token, QString *error)
+{
+    if (!m_url.isEmpty()) { // already loaded
+        *url = m_url;
+        *token = m_token;
+        return true;
+    }
+    if (parseCredsFile(credsStorePath(), url, token)) {
+        m_url = *url;
+        m_token = *token;
+        m_lastUrl = m_url;
+        return true;
+    }
+    const QString bundled = QDir::currentPath() + QLatin1String("/app/native/assets/creds.yaml");
+    if (parseCredsFile(bundled, url, token)) {
+        m_url = *url;
+        m_token = *token;
+        m_lastUrl = m_url;
+        saveCreds(); // migrate into the persistent store
+        return true;
+    }
+    *error = QLatin1String("not logged in");
+    return false;
+}
+
+void HaClient::setLoggedIn(bool on)
+{
+    if (m_loggedIn != on) {
+        m_loggedIn = on;
+        emit loggedInChanged();
+    }
+    if (on)
+        setLoginError(QString());
+}
+
+void HaClient::setLoginError(const QString &error)
+{
+    if (m_loginError != error) {
+        m_loginError = error;
+        emit loginErrorChanged();
+    }
+}
+
+void HaClient::init()
+{
+    QString url, token, error;
+    if (loadCreds(&url, &token, &error)) {
+        setLoggedIn(true);
+        refresh();
+    } else {
+        setLoggedIn(false); // QML opens the login sheet
+    }
+}
+
+// GET /api/ with the given credentials; 200 means they work.
+void HaClient::login(const QString &urlIn, const QString &token)
+{
+    const QString url = Dash::normalizeBaseUrl(urlIn);
+    if (url.isEmpty() || token.trimmed().isEmpty()) {
+        setLoginError(QLatin1String("URL and token are required"));
+        return;
+    }
+    m_url = url;
+    m_lastUrl = url;
+    m_token = token.trimmed();
+    setLoginError(QLatin1String("checking..."));
+    QNetworkRequest request(QUrl(m_url + QLatin1String("/api/")));
+    request.setRawHeader("Authorization", "Bearer " + m_token.toUtf8());
+    QNetworkReply *reply = m_nam.get(request);
+    connect(reply, SIGNAL(sslErrors(QList<QSslError>)), reply, SLOT(ignoreSslErrors()));
+    connect(reply, SIGNAL(finished()), this, SLOT(onLoginReply()));
+}
+
+void HaClient::onLoginReply()
+{
+    QNetworkReply *reply = qobject_cast<QNetworkReply *>(sender());
+    if (!reply)
+        return;
+    reply->deleteLater();
+    const QVariant status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute);
+    if (reply->error() == QNetworkReply::NoError) {
+        saveCreds();
+        setLoginError(QString());
+        setLoggedIn(true);
+        setStatus(QLatin1String("logged in"));
+        refresh();
+    } else if (status.toInt() == 401) {
+        setLoginError(QLatin1String("Invalid token (401)"));
+        m_token.clear();
+    } else {
+        setLoginError(QString::fromLatin1("HTTP %1: %2")
+                      .arg(status.toString()).arg(reply->errorString()));
+    }
+}
+
+void HaClient::logout()
+{
+    dropCreds();
+    m_url.clear();
+    m_token.clear();
+    m_states.clear();
+    m_todoEntities.clear();
+    m_todoItems.clear();
+    m_model->clear();
+    m_todoModel->clear();
+    setLoggedIn(false);
+    setStatus(QLatin1String("logged out"));
 }
 
 bool HaClient::loadDashboardLayout()
@@ -211,6 +332,11 @@ void HaClient::onStatesReply()
 
     if (reply->error() != QNetworkReply::NoError) {
         setStatus(QString::fromLatin1("HTTP error: %1").arg(reply->errorString()));
+        const QVariant status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute);
+        if (status.toInt() == 401) { // saved token stopped working
+            setLoginError(QLatin1String("Token rejected (401), log in again"));
+            setLoggedIn(false);
+        }
         return;
     }
 

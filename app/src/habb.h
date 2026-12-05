@@ -37,6 +37,10 @@ class HaClient : public QObject
     Q_PROPERTY(QString editText READ editText CONSTANT)
     Q_PROPERTY(QString editEntity READ editEntity CONSTANT)
     Q_PROPERTY(QString editUid READ editUid CONSTANT)
+    // login flow
+    Q_PROPERTY(bool loggedIn READ loggedIn NOTIFY loggedInChanged)
+    Q_PROPERTY(QString loginError READ loginError NOTIFY loginErrorChanged)
+    Q_PROPERTY(QString loginUrl READ loginUrl CONSTANT) // prefill for the login form
 
 public:
     explicit HaClient(QObject *parent = 0);
@@ -51,8 +55,18 @@ public:
     QString editText() const;
     QString editEntity() const { return m_editEntity; }
     QString editUid() const { return m_editUid; }
+    bool loggedIn() const { return m_loggedIn; }
+    QString loginError() const { return m_loginError; }
+    QString loginUrl() const { return m_lastUrl; } // prefill for the login form
+
+    // called from main() after the scene is up: loads saved credentials and
+    // starts refreshing, or leaves loggedIn=false so QML shows the login sheet
+    void init();
 
     Q_INVOKABLE void refresh();
+    // login flow: validates url+token against GET /api/ and saves them
+    Q_INVOKABLE void login(const QString &url, const QString &token);
+    Q_INVOKABLE void logout();
     Q_INVOKABLE void selectDashboard(int index);
 
     Q_INVOKABLE void toggleCard(const QString &entityId, const QString &domain, bool on);
@@ -73,6 +87,8 @@ signals:
     void dashboardChanged();
     void todoListsChanged();
     void editRequested();
+    void loggedInChanged();
+    void loginErrorChanged();
 
 private slots:
     void onStatesReply();
@@ -81,10 +97,15 @@ private slots:
     void onTodoMutationReply();
     void onFlowCreateReply();
     void onFlowFinishReply();
+    void onLoginReply();       // GET /api/ result of login()
     void sslIgnore(QNetworkReply *reply);
 
 private:
     bool loadCreds(QString *url, QString *token, QString *error);
+    void saveCreds();
+    void dropCreds();
+    void setLoggedIn(bool on);
+    void setLoginError(const QString &error);
     void setStatus(const QString &status);
     void setTodoStatus(const QString &status);
     void getStates();
@@ -122,6 +143,10 @@ private:
     QString m_editEntity;
     QString m_editUid;
     QString m_editText;
+
+    bool m_loggedIn;
+    QString m_loginError;
+    QString m_lastUrl; // last known url, prefill for the login form
 };
 
 #endif
