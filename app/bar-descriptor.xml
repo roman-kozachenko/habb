@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8" standalone="no"?>
+<qnx xmlns="http://www.qnx.com/schemas/application/1.0">
+    <id>uk.kozachenko.habb</id>
+    <name>HABB</name>
+    <versionNumber>0.2.0</versionNumber>
+    <!-- Overwritten at packaging by -buildIdFile (scripts/build.sh): the installer
+         keeps the old app when Package-Version (versionNumber.buildId) didn't change. -->
+    <buildId>1</buildId>
+    <description>Home Assistant client for BlackBerry 10: dashboards and to-do lists.</description>
+    <author>roman</author>
+
+    <initialWindow>
+        <autoOrients>false</autoOrients>
+        <aspectRatio>portrait</aspectRatio>
+        <systemChrome>none</systemChrome>
+    </initialWindow>
+
+    <configuration name="Device-Release">
+        <platformArchitecture>armle-v7</platformArchitecture>
+        <!-- The launcher forks /bin/cascades (Cascades and Qt already loaded) and calls
+             libhabb.so's main(); a plain executable loads ~100 libraries itself. -->
+        <asset entryPointId="HABB" path="../build/ui/app/libhabb.so" entry="true" type="Qnx/Elf">libhabb.so</asset>
+    </configuration>
+
+    <entryPoint id="HABB">
+        <name>HABB</name>
+        <entryPointType>Qnx/Cascades</entryPointType>
+    </entryPoint>
+
+    <asset path="assets">assets</asset>
+    <asset path="assets/images/icon.png">icon.png</asset>
+    <icon>
+        <image>icon.png</image>
+    </icon>
+
+    <permission system="true">run_native</permission>
+    <permission>access_internet</permission>
+</qnx>

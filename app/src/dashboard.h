@@ -1,0 +1,53 @@
+#ifndef DASHBOARD_H
+#define DASHBOARD_H
+
+/*
+ * Pure QtCore view-model logic of habb: turns the fetched dashboard layout
+ * (dashboards.json) plus the live /api/states into flat row lists, and keeps
+ * those rows updated in place. No Cascades here, so it compiles and runs on
+ * the host: tests/test_dashboard.cpp exercises it during the build.
+ */
+#include <QHash>
+#include <QList>
+#include <QVariant>
+#include <QVariantMap>
+#include <QString>
+
+namespace Dash {
+
+// --- dashboard rows -------------------------------------------------------
+
+// sections: [{"title": str, "entities": [{"entity_id", "name"}]}]
+// rows: {"ItemType": "header", "title"} |
+//       {"ItemType": "pair", "a": card, "b": card}   (b is {} when odd)
+QList<QVariantMap> buildRows(const QVariantList &sections,
+                             const QHash<QString, QVariantMap> &states);
+
+// Update state/unit/name of the entity cards in rows in place.
+// Returns the number of changed rows. Structure never changes here.
+int applyStates(QList<QVariantMap> *rows, const QHash<QString, QVariantMap> &states);
+
+// --- todo rows ------------------------------------------------------------
+
+// entities: [{"entity_id", "name"}]
+// items: entity_id -> [{"uid", "summary", "status"}]
+// rows: {"ItemType": "todolist", "entity_id", "title", "count"} |
+//       {"ItemType": "todoitem", "entity_id", "uid", "summary", "done"}
+QList<QVariantMap> buildTodoRows(const QVariantList &entities,
+                                 const QHash<QString, QList<QVariantMap> > &items);
+
+// Update summary/done in place; returns the number of changed rows, or -1
+// when the structure changed (then the caller must rebuild the model).
+int applyTodoItems(QList<QVariantMap> *rows, const QVariantList &entities,
+                   const QHash<QString, QList<QVariantMap> > &items);
+
+// --- card helpers ---------------------------------------------------------
+
+bool toggleableDomain(const QString &domain);
+QString iconFor(const QString &domain);
+QVariantMap entityCard(const QString &entityId, const QString &customName,
+                       const QHash<QString, QVariantMap> &states);
+
+} // namespace Dash
+
+#endif

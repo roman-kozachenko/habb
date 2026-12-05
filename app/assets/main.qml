@@ -1,0 +1,528 @@
+import bb.cascades 1.2
+
+TabbedPane {
+    showTabsOnActionBar: false
+
+    // ---- Dashboard tab ----------------------------------------------------
+    Tab {
+        title: "Dashboard"
+        Page {
+            titleBar: TitleBar {
+                title: ha.dashboardIndex >= 0 && ha.dashboards.length > 0
+                       ? ha.dashboards[ha.dashboardIndex].title : "HABB"
+            }
+            Container {
+                layout: StackLayout {
+                }
+                topPadding: 10
+                leftPadding: 10
+                rightPadding: 10
+
+                Label {
+                    text: ha.status
+                    textStyle.base: SystemDefaults.TextStyles.SmallText
+                    textStyle.color: Color.Gray
+                }
+
+                ListView {
+                    id: dashboardList
+                    dataModel: ha.model
+                    horizontalAlignment: HorizontalAlignment.Fill
+                    verticalAlignment: VerticalAlignment.Fill
+
+                    listItemComponents: [
+                        ListItemComponent {
+                            type: ""
+                            Container {
+                                preferredWidth: Infinity
+
+                                // -- section header --
+                                Container {
+                                    visible: ListItemData.ItemType == "header"
+                                    preferredWidth: Infinity
+                                    topMargin: 14
+                                    bottomMargin: 6
+                                    Container {
+                                        preferredWidth: Infinity
+                                        // Cascades colors are #AARRGGBB (alpha first)
+                                        background: Color.create("#40808080")
+                                        topPadding: 7
+                                        bottomPadding: 7
+                                        leftPadding: 10
+                                        Label {
+                                            text: ListItemData.title ? ListItemData.title : ""
+                                            textStyle.base: SystemDefaults.TextStyles.TitleText
+                                            textStyle.fontWeight: FontWeight.Bold
+                                        }
+                                    }
+                                }
+
+                                // -- a row of two cards --
+                                Container {
+                                    visible: ListItemData.ItemType == "pair"
+                                    preferredWidth: Infinity
+                                    layout: StackLayout {
+                                        orientation: LayoutOrientation.LeftToRight
+                                    }
+
+                                    // left card
+                                    Container {
+                                        visible: ListItemData.a ? ListItemData.a.entity_id ? true : false : false
+                                        layoutProperties: StackLayoutProperties {
+                                            spaceQuota: 1
+                                        }
+                                        topMargin: 4
+                                        bottomMargin: 4
+                                        rightMargin: 5
+                                        preferredHeight: 130
+                                        background: ListItemData.a && ListItemData.a.toggleable
+                                                   ? (ListItemData.a.state == "on"
+                                                      ? Color.create("#ffe6871e")
+                                                      : Color.create("#ff8a8a8a"))
+                                                   : Color.create("#22808080")
+                                        topPadding: 12
+                                        bottomPadding: 12
+                                        leftPadding: 12
+                                        rightPadding: 12
+                                        gestureHandlers: [
+                                            TapGestureHandler {
+                                                onTapped: {
+                                                    var card = ListItemData.a;
+                                                    if (card && card.toggleable)
+                                                        ha.toggleCard(card.entity_id, card.domain, card.state != "on");
+                                                }
+                                            }
+                                        ]
+                                        Label {
+                                            text: ListItemData.a
+                                                  ? (ListItemData.a.icon + " " + ListItemData.a.name) : ""
+                                            textStyle.base: SystemDefaults.TextStyles.BodyText
+                                            textStyle.fontWeight: FontWeight.Bold
+                                            textStyle.color: ListItemData.a && ListItemData.a.toggleable
+                                                             && ListItemData.a.state == "on" ? Color.White : Color.Default
+                                        }
+                                        Label {
+                                            visible: ListItemData.a ? !ListItemData.a.toggleable : false
+                                            text: ListItemData.a
+                                                  ? ListItemData.a.state + (ListItemData.a.unit ? " " + ListItemData.a.unit : "")
+                                                  : ""
+                                            textStyle.base: SystemDefaults.TextStyles.SmallText
+                                            textStyle.color: Color.Gray
+                                        }
+                                    }
+
+                                    // right card
+                                    Container {
+                                        visible: ListItemData.b ? ListItemData.b.entity_id ? true : false : false
+                                        layoutProperties: StackLayoutProperties {
+                                            spaceQuota: 1
+                                        }
+                                        topMargin: 4
+                                        bottomMargin: 4
+                                        leftMargin: 5
+                                        preferredHeight: 130
+                                        background: ListItemData.b && ListItemData.b.toggleable
+                                                   ? (ListItemData.b.state == "on"
+                                                      ? Color.create("#ffe6871e")
+                                                      : Color.create("#ff8a8a8a"))
+                                                   : Color.create("#22808080")
+                                        topPadding: 12
+                                        bottomPadding: 12
+                                        leftPadding: 12
+                                        rightPadding: 12
+                                        gestureHandlers: [
+                                            TapGestureHandler {
+                                                onTapped: {
+                                                    var card = ListItemData.b;
+                                                    if (card && card.toggleable)
+                                                        ha.toggleCard(card.entity_id, card.domain, card.state != "on");
+                                                }
+                                            }
+                                        ]
+                                        Label {
+                                            text: ListItemData.b
+                                                  ? (ListItemData.b.icon + " " + ListItemData.b.name) : ""
+                                            textStyle.base: SystemDefaults.TextStyles.BodyText
+                                            textStyle.fontWeight: FontWeight.Bold
+                                            textStyle.color: ListItemData.b && ListItemData.b.toggleable
+                                                             && ListItemData.b.state == "on" ? Color.White : Color.Default
+                                        }
+                                        Label {
+                                            visible: ListItemData.b ? !ListItemData.b.toggleable : false
+                                            text: ListItemData.b
+                                                  ? ListItemData.b.state + (ListItemData.b.unit ? " " + ListItemData.b.unit : "")
+                                                  : ""
+                                            textStyle.base: SystemDefaults.TextStyles.SmallText
+                                            textStyle.color: Color.Gray
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    ]
+                }
+            }
+
+            actions: [
+                ActionItem {
+                    title: "Refresh"
+                    ActionBar.placement: ActionBarPlacement.InOverflow
+                    onTriggered: {
+                        ha.refresh();
+                    }
+                },
+                ActionItem {
+                    title: "Dashboards"
+                    ActionBar.placement: ActionBarPlacement.InOverflow
+                    onTriggered: {
+                        dashboardSheet.open();
+                    }
+                }
+            ]
+        }
+    }
+
+    // ---- To-do tab ---------------------------------------------------------
+    Tab {
+        title: "To-do"
+        onTriggered: {
+            ha.loadTodos();
+        }
+        Page {
+            titleBar: TitleBar {
+                title: "To-do"
+                acceptAction: ActionItem {
+                    title: "Add item"
+                    imageSource: "asset:///images/icon.png"
+                    onTriggered: {
+                        addItemSheet.open();
+                    }
+                }
+            }
+            Container {
+                layout: StackLayout {
+                }
+                topPadding: 10
+                leftPadding: 10
+                rightPadding: 10
+
+                Label {
+                    text: ha.todoStatus
+                    textStyle.base: SystemDefaults.TextStyles.SmallText
+                    textStyle.color: Color.Gray
+                }
+
+                ListView {
+                    id: todoList
+                    dataModel: ha.todoModel
+                    horizontalAlignment: HorizontalAlignment.Fill
+                    verticalAlignment: VerticalAlignment.Fill
+
+                    listItemComponents: [
+                        ListItemComponent {
+                            type: ""
+                            Container {
+                                preferredWidth: Infinity
+
+                                // -- list header --
+                                Container {
+                                    visible: ListItemData.ItemType == "todolist"
+                                    preferredWidth: Infinity
+                                    topMargin: 14
+                                    bottomMargin: 6
+                                    Container {
+                                        preferredWidth: Infinity
+                                        background: Color.create("#40808080")
+                                        topPadding: 7
+                                        bottomPadding: 7
+                                        leftPadding: 10
+                                        Label {
+                                            text: (ListItemData.title ? ListItemData.title : "")
+                                                  + " (" + (ListItemData.count ? ListItemData.count : 0) + ")"
+                                            textStyle.base: SystemDefaults.TextStyles.TitleText
+                                            textStyle.fontWeight: FontWeight.Bold
+                                        }
+                                    }
+                                }
+
+                                // -- one item --
+                                Container {
+                                    visible: ListItemData.ItemType == "todoitem"
+                                    preferredWidth: Infinity
+                                    topPadding: 8
+                                    bottomPadding: 8
+                                    leftPadding: 10
+                                    layout: StackLayout {
+                                        orientation: LayoutOrientation.LeftToRight
+                                    }
+                                    Container {
+                                        preferredWidth: 46
+                                        preferredHeight: 46
+                                        topMargin: 4
+                                        background: ListItemData.done ? Color.create("#ffe6871e") : Color.create("#33808080")
+                                        Label {
+                                            horizontalAlignment: HorizontalAlignment.Center
+                                            verticalAlignment: VerticalAlignment.Center
+                                            text: ListItemData.done ? "\u2713" : ""
+                                            textStyle.base: SystemDefaults.TextStyles.BodyText
+                                            textStyle.fontWeight: FontWeight.Bold
+                                            textStyle.color: Color.White
+                                        }
+                                    }
+                                    Label {
+                                        layoutProperties: StackLayoutProperties {
+                                            spaceQuota: 1
+                                        }
+                                        leftMargin: 14
+                                        text: ListItemData.summary ? ListItemData.summary : ""
+                                        textStyle.base: SystemDefaults.TextStyles.BodyText
+                                        textStyle.color: ListItemData.done ? Color.Gray : Color.Default
+                                    }
+                                    gestureHandlers: [
+                                        TapGestureHandler {
+                                            onTapped: {
+                                                ha.todoToggle(ListItemData.entity_id, ListItemData.uid,
+                                                              !ListItemData.done);
+                                            }
+                                        }
+                                    ]
+                                    contextActions: [
+                                        ActionSet {
+                                            ActionItem {
+                                                title: "Edit"
+                                                onTriggered: {
+                                                    ha.editRequest(ListItemData.entity_id, ListItemData.uid,
+                                                                   ListItemData.summary);
+                                                }
+                                            }
+                                            ActionItem {
+                                                title: "Delete"
+                                                onTriggered: {
+                                                    ha.todoDeleteItem(ListItemData.entity_id, ListItemData.uid);
+                                                }
+                                            }
+                                        }
+                                    ]
+                                }
+                            }
+                        }
+                    ]
+                }
+            }
+
+            actions: [
+                ActionItem {
+                    title: "Refresh"
+                    ActionBar.placement: ActionBarPlacement.InOverflow
+                    onTriggered: {
+                        ha.loadTodos();
+                    }
+                },
+                ActionItem {
+                    title: "New list"
+                    ActionBar.placement: ActionBarPlacement.InOverflow
+                    onTriggered: {
+                        newListSheet.open();
+                    }
+                }
+            ]
+        }
+    }
+
+    attachedObjects: [
+        // ---- dashboard picker ----
+        Sheet {
+            id: dashboardSheet
+            Page {
+                titleBar: TitleBar {
+                    title: "Dashboards"
+                    dismissAction: ActionItem {
+                        title: "Close"
+                        onTriggered: {
+                            dashboardSheet.close();
+                        }
+                    }
+                }
+                Container {
+                    topPadding: 10
+                    ListView {
+                        dataModel: ArrayDataModel {
+                            id: dashboardPickerModel
+                        }
+                        listItemComponents: [
+                            ListItemComponent {
+                                type: ""
+                                StandardListItem {
+                                    title: ListItemData.title
+                                    description: ListItemData.path
+                                }
+                            }
+                        ]
+                        onTriggered: {
+                            ha.selectDashboard(dashboardPickerModel.value(indexPath).index);
+                            dashboardSheet.close();
+                        }
+                    }
+                }
+                onCreationCompleted: {
+                    dashboardPickerModel.append(ha.dashboards);
+                }
+            }
+        },
+
+        // ---- add item ----
+        Sheet {
+            id: addItemSheet
+            property variant targetList: null
+            Page {
+                titleBar: TitleBar {
+                    title: "Add item"
+                    dismissAction: ActionItem {
+                        title: "Cancel"
+                        onTriggered: {
+                            addItemSheet.close();
+                        }
+                    }
+                    acceptAction: ActionItem {
+                        title: "Add"
+                        onTriggered: {
+                            if (addItemSheet.targetList && addItemField.text.length > 0) {
+                                ha.todoAddItem(addItemSheet.targetList.entity_id, addItemField.text);
+                                addItemField.text = "";
+                                addItemSheet.close();
+                            }
+                        }
+                    }
+                }
+                Container {
+                    topPadding: 20
+                    leftPadding: 20
+                    rightPadding: 20
+                    Label {
+                        text: addItemSheet.targetList
+                              ? "to: " + addItemSheet.targetList.title : "pick a list:"
+                        textStyle.base: SystemDefaults.TextStyles.BodyText
+                        textStyle.color: Color.Gray
+                    }
+                    TextField {
+                        id: addItemField
+                        hintText: "new item"
+                    }
+                    ListView {
+                        dataModel: ArrayDataModel {
+                            id: addListPickerModel
+                        }
+                        listItemComponents: [
+                            ListItemComponent {
+                                type: ""
+                                StandardListItem {
+                                    title: ListItemData.title
+                                    description: ListItemData.entity_id
+                                }
+                            }
+                        ]
+                        onTriggered: {
+                            addItemSheet.targetList = addListPickerModel.value(indexPath);
+                        }
+                    }
+                }
+                onCreationCompleted: {
+                    addListPickerModel.append(ha.todoLists);
+                    if (addListPickerModel.size() > 0)
+                        addItemSheet.targetList = addListPickerModel.value(0);
+                }
+            }
+        },
+
+        // ---- edit item ----
+        Sheet {
+            id: editSheet
+            Page {
+                titleBar: TitleBar {
+                    title: "Edit item"
+                    dismissAction: ActionItem {
+                        title: "Cancel"
+                        onTriggered: {
+                            editSheet.close();
+                        }
+                    }
+                    acceptAction: ActionItem {
+                        title: "Save"
+                        onTriggered: {
+                            if (editField.text.length > 0)
+                                ha.todoRename(ha.editEntity, ha.editUid, editField.text);
+                            editSheet.close();
+                        }
+                    }
+                }
+                Container {
+                    topPadding: 20
+                    leftPadding: 20
+                    rightPadding: 20
+                    TextField {
+                        id: editField
+                        hintText: "item"
+                    }
+                }
+                actions: [
+                    ActionItem {
+                        title: "Delete item"
+                        ActionBar.placement: ActionBarPlacement.InOverflow
+                        onTriggered: {
+                            ha.todoDeleteItem(ha.editEntity, ha.editUid);
+                            editSheet.close();
+                        }
+                    }
+                ]
+            }
+        },
+
+        // ---- new list ----
+        Sheet {
+            id: newListSheet
+            Page {
+                titleBar: TitleBar {
+                    title: "New list"
+                    dismissAction: ActionItem {
+                        title: "Cancel"
+                        onTriggered: {
+                            newListSheet.close();
+                        }
+                    }
+                    acceptAction: ActionItem {
+                        title: "Create"
+                        onTriggered: {
+                            if (newListField.text.length > 0) {
+                                ha.todoNewList(newListField.text);
+                                newListField.text = "";
+                                newListSheet.close();
+                            }
+                        }
+                    }
+                }
+                Container {
+                    topPadding: 20
+                    leftPadding: 20
+                    rightPadding: 20
+                    TextField {
+                        id: newListField
+                        hintText: "list name"
+                    }
+                }
+            }
+        },
+
+        // opened from C++ when a context action asks to edit an item
+        Connections {
+            target: ha
+            onEditRequested: {
+                editField.text = ha.editText;
+                editSheet.open();
+            }
+        }
+    ]
+
+    onCreationCompleted: {
+        ha.refresh();
+    }
+}

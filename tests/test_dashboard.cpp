@@ -1,0 +1,252 @@
+/*
+ * Build-time tests of the habb view-model (pure QtCore, run on the host
+ * inside the build container). They exercise exactly what the phone renders:
+ * the row lists built from the dashboard layout + live states, the in-place
+ * state updates, and the to-do rows.
+ *
+ * Compiled and executed by scripts/build.sh. A non-zero exit fails the build.
+ */
+#include <QHash>
+#include <QList>
+#include <QString>
+#include <QVariantMap>
+#include <cstdio>
+
+#include "dashboard.h"
+
+using namespace Dash;
+
+static int g_failed = 0;
+
+static void check(const char *name, bool cond, const QString &detail = QString())
+{
+    if (cond) {
+        std::printf("  ok  %s\n", name);
+    } else {
+        ++g_failed;
+        std::printf("  FAIL %s %s\n", name, detail.toUtf8().constData());
+    }
+}
+
+static QHash<QString, QVariantMap> state(const QString &id, const QString &value,
+                                         const QString &name = QString(),
+                                         const QString &unit = QString())
+{
+    QHash<QString, QVariantMap> states;
+    QVariantMap m;
+    m["state"] = value;
+    m["name"] = name;
+    m["unit"] = unit;
+    states.insert(id, m);
+    return states;
+}
+
+static void test_buildRows()
+{
+    std::printf("== buildRows ==\n");
+
+    QVariantList sections;
+    QVariantMap sec1;
+    sec1["title"] = "Климат";
+    QVariantList ents1;
+    QVariantMap e1;
+    e1["entity_id"] = "climate.thermostat";
+    e1["name"] = "Термостат";
+    ents1.append(e1);
+    sec1["entities"] = ents1;
+    sections.append(sec1);
+
+    QVariantMap sec2;
+    sec2["title"] = "Освещение";
+    QVariantList ents2;
+    const char *lights[] = { "light.one", "light.two", "light.three" };
+    for (int i = 0; i < 3; ++i) {
+        QVariantMap e;
+        e["entity_id"] = lights[i];
+        ents2.append(e);
+    }
+    sec2["entities"] = ents2;
+    sections.append(sec2);
+
+    QHash<QString, QVariantMap> states;
+    states.unite(state("climate.thermostat", "heat", "Термостат E1", "°C"));
+    states.unite(state("light.one", "on", "Свет 1"));
+    states.unite(state("light.two", "off", "Свет 2"));
+    states.unite(state("light.three", "unavailable", "Свет 3"));
+
+    const QList<QVariantMap> rows = buildRows(sections, states);
+
+    // 2 headers + 1 pair (single) + 2 pairs (three lights -> 2 rows)
+    check("rows: count 5", rows.size() == 5, QString::number(rows.size()));
+    check("rows[0]: view header", rows[0]["ItemType"] == "header"
+          && rows[0]["title"] == "Климат");
+    check("rows[1]: pair with one card", rows[1]["ItemType"] == "pair"
+          && rows[1]["a"].toMap()["entity_id"] == "climate.thermostat"
+          && rows[1]["b"].toMap().isEmpty());
+
+    const QVariantMap thermostat = rows[1]["a"].toMap();
+    // a card's own display name overrides the entity's friendly_name
+    check("card: custom name wins", thermostat["name"] == "Термостат",
+          thermostat["name"].toString());
+    check("card: unit passed through", thermostat["unit"] == "°C");
+    check("card: climate not toggleable", !thermostat["toggleable"].toBool());
+
+    check("rows[3]: pair of two", rows[3]["a"].toMap()["entity_id"] == "light.one"
+          && rows[3]["b"].toMap()["entity_id"] == "light.two");
+    check("rows[4]: odd light alone", rows[4]["a"].toMap()["entity_id"] == "light.three"
+          && rows[4]["b"].toMap().isEmpty());
+    check("card: light toggleable", rows[3]["a"].toMap()["toggleable"].toBool());
+    check("card: on state kept", rows[3]["a"].toMap()["state"] == "on");
+    check("card: unavailable when missing", rows[4]["a"].toMap()["state"] == "unavailable");
+    check("card: name from states", rows[4]["a"].toMap()["name"] == "Свет 3");
+}
+
+static void test_applyStates()
+{
+    std::printf("== applyStates ==\n");
+
+    QVariantList sections;
+    QVariantMap sec;
+    QVariantList ents;
+    QVariantMap e1;
+    e1["entity_id"] = "light.one";
+    ents.append(e1);
+    QVariantMap e2;
+    e2["entity_id"] = "light.two";
+    ents.append(e2);
+    sec["title"] = "L";
+    sec["entities"] = ents;
+    sections.append(sec);
+
+    QHash<QString, QVariantMap> states;
+    states.unite(state("light.one", "off", "Свет 1"));
+    states.unite(state("light.two", "off", "Свет 2"));
+    QList<QVariantMap> rows = buildRows(sections, states);
+
+    // nothing changed -> nothing replaced
+    int changed = applyStates(&rows, states);
+    check("apply: no change, 0 rows", changed == 0, QString::number(changed));
+
+    // one card toggles on
+    QHash<QString, QVariantMap> states2;
+    states2.unite(state("light.one", "on", "Свет 1"));
+    states2.unite(state("light.two", "off", "Свет 2"));
+    changed = applyStates(&rows, states2);
+    check("apply: one pair row changed", changed == 1, QString::number(changed));
+    check("apply: state updated", rows[1]["a"].toMap()["state"] == "on");
+
+    // a sensor gains a unit
+    QVariantMap secSensor;
+    secSensor["title"] = "S";
+    QVariantList entsSensor;
+    QVariantMap se;
+    se["entity_id"] = "sensor.temp";
+    entsSensor.append(se);
+    secSensor["entities"] = entsSensor;
+    sections.append(secSensor);
+    QHash<QString, QVariantMap> states3;
+    states3.unite(state("light.one", "on", "Свет 1"));
+    states3.unite(state("light.two", "off", "Свет 2"));
+    states3.unite(state("sensor.temp", "21.5", "Температура", "°C"));
+    rows = buildRows(sections, states3);
+    QHash<QString, QVariantMap> states4;
+    states4.unite(state("light.one", "on", "Свет 1"));
+    states4.unite(state("light.two", "off", "Свет 2"));
+    states4.unite(state("sensor.temp", "22.0", "Температура", "°C"));
+    changed = applyStates(&rows, states4);
+    check("apply: sensor unit+state updated", changed == 1
+          && rows[3]["a"].toMap()["state"] == "22.0"
+          && rows[3]["a"].toMap()["unit"] == "°C");
+
+    // missing entity -> unavailable
+    QHash<QString, QVariantMap> states5;
+    states5.unite(state("light.one", "on", "Свет 1"));
+    states5.unite(state("light.two", "off", "Свет 2"));
+    applyStates(&rows, states5);
+    check("apply: gone entity -> unavailable", rows[3]["a"].toMap()["state"] == "unavailable");
+}
+
+static void test_todoRows()
+{
+    std::printf("== todoRows ==\n");
+
+    QVariantList entities;
+    QVariantMap t1;
+    t1["entity_id"] = "todo.shopping";
+    t1["name"] = "Список покупок";
+    entities.append(t1);
+
+    QList<QVariantMap> shopping;
+    QVariantMap i1;
+    i1["uid"] = "u1";
+    i1["summary"] = "хлеб";
+    i1["status"] = "needs_action";
+    shopping.append(i1);
+    QVariantMap i2;
+    i2["uid"] = "u2";
+    i2["summary"] = "молоко";
+    i2["status"] = "completed";
+    shopping.append(i2);
+
+    QHash<QString, QList<QVariantMap> > items;
+    items.insert("todo.shopping", shopping);
+
+    QList<QVariantMap> rows = buildTodoRows(entities, items);
+    check("todo: header + 2 items", rows.size() == 3, QString::number(rows.size()));
+    check("todo: header title", rows[0]["ItemType"] == "todolist"
+          && rows[0]["title"] == "Список покупок");
+    check("todo: count = incomplete only", rows[0]["count"].toInt() == 1,
+          rows[0]["count"].toString());
+    check("todo: item done flag", rows[1]["ItemType"] == "todoitem"
+          && rows[1]["done"] == QVariant(false) && rows[2]["done"] == QVariant(true));
+
+    // toggle u1 -> one row replaced, structure unchanged
+    QList<QVariantMap> shopping2;
+    QVariantMap j1 = i1;
+    j1["status"] = "completed";
+    shopping2.append(j1);
+    QVariantMap j2 = i2;
+    shopping2.append(j2);
+    QHash<QString, QList<QVariantMap> > items2;
+    items2.insert("todo.shopping", shopping2);
+    // the list header's open-count changed too (1 -> 0)
+    const int changed = applyTodoItems(&rows, entities, items2);
+    check("todo apply: header+item changed", changed == 2, QString::number(changed));
+    check("todo apply: now done", rows[1]["done"] == QVariant(true));
+
+    // item added -> structural change
+    QList<QVariantMap> shopping3 = shopping2;
+    QVariantMap i3;
+    i3["uid"] = "u3";
+    i3["summary"] = "чай";
+    i3["status"] = "needs_action";
+    shopping3.append(i3);
+    QHash<QString, QList<QVariantMap> > items3;
+    items3.insert("todo.shopping", shopping3);
+    const int structural = applyTodoItems(&rows, entities, items3);
+    check("todo apply: structural -> -1", structural == -1, QString::number(structural));
+}
+
+static void test_domains()
+{
+    std::printf("== domains ==\n");
+    check("toggleable: light/switch/fan/input_boolean",
+          toggleableDomain("light") && toggleableDomain("switch")
+          && toggleableDomain("fan") && toggleableDomain("input_boolean"));
+    check("not toggleable: sensor/climate/todo",
+          !toggleableDomain("sensor") && !toggleableDomain("climate")
+          && !toggleableDomain("todo"));
+    check("icons: non-empty for known domains",
+          !iconFor("light").isEmpty() && !iconFor("weather").isEmpty()
+          && !iconFor("unknown").isEmpty());
+}
+
+int main()
+{
+    test_buildRows();
+    test_applyStates();
+    test_todoRows();
+    test_domains();
+    std::printf("\n%s\n", g_failed ? "TESTS FAILED" : "all tests passed");
+    return g_failed ? 1 : 0;
+}

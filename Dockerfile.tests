@@ -1,0 +1,6 @@
+# The build/test image: the BB10 NDK plus a host toolchain with Qt 4 and
+# lupdate, so the view-model tests and the QML parse check run during build.
+FROM yamsergey/bb10-ndk:0.6
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libqt4-dev qt4-linguist-tools \
+    && rm -rf /var/lib/apt/lists/*

@@ -1,0 +1,12 @@
+# build output and local generated files stay out of the repo
+build/
+app/obj/
+app/moc/
+app/app/
+app/assets/.assets.index
+
+# credentials and the fetched dashboard layout are local only
+app/assets/creds.yaml
+app/assets/dashboards.json
+app/assets/dashboards.json.raw
+scripts/__pycache__/

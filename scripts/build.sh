@@ -1,0 +1,70 @@
+#!/bin/sh
+# Builds build/habb.bar: host tests -> C++ view-model tests (host Qt 4, in the
+# container) -> QML parse check -> qmake/make -> blackberry-nativepackager
+# (Tengram's scripts/build-app.sh pattern). Fails on the first error.
+#
+# Requires locally (not in the repo):
+#   ~/.config/habb/creds.yaml       url: / token: lines
+#   app/assets/dashboards.json      python3 scripts/fetch-dashboards.py
+set -eu
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+IMAGE=${BB10_NDK_IMAGE:-yamsergey/bb10-ndk:0.6}
+TESTIMAGE=habb-build:1
+
+# credentials are bundled into the bar; they are not part of the repo
+CREDS=${HABB_CREDS:-$HOME/.config/habb/creds.yaml}
+if [ ! -f "$CREDS" ]; then
+	echo "build.sh: $CREDS not found (set HABB_CREDS)" >&2
+	exit 1
+fi
+cp "$CREDS" "$ROOT/app/assets/creds.yaml"
+if [ ! -f "$ROOT/app/assets/dashboards.json" ]; then
+	echo "build.sh: app/assets/dashboards.json missing: run scripts/fetch-dashboards.py" >&2
+	exit 1
+fi
+
+echo "== host tests (python) =="
+python3 "$ROOT/tests/run-tests.py"
+
+# one-time: build the image with host Qt 4 for the C++ tests
+if ! docker image inspect "$TESTIMAGE" >/dev/null 2>&1; then
+	echo "== building $TESTIMAGE =="
+	docker build -q -t "$TESTIMAGE" -f "$ROOT/Dockerfile.tests" "$ROOT"
+fi
+
+echo "== C++ view-model tests =="
+# build/ is made on the host so its files do not end up owned by docker's root
+mkdir -p "$ROOT/build"
+docker run --rm -v "$ROOT:/src" -w /src "$TESTIMAGE" bash -c '
+	set -eu
+	g++ -I/usr/include/qt4 -I/usr/include/qt4/QtCore -Iapp/src \
+		tests/test_dashboard.cpp app/src/dashboard.cpp \
+		-lQtCore -o build/test_dashboard
+	./build/test_dashboard
+'
+
+echo "== QML parse check (Qt 4.8) =="
+docker run --rm -v "$ROOT:/src" -w /src "$IMAGE" bash -c '
+	source /root/bbndk/bbndk-env_10_3_1_995.sh >/dev/null
+	set -eu
+	if lupdate app/assets/*.qml -ts /tmp/qml-check.ts 2>&1 | grep -A2 "error:"; then
+		echo "build.sh: QML that Qt 4.8 cannot parse" >&2
+		exit 1
+	fi
+	echo QML ok
+'
+
+# the packager reads the build id from this file and raises it on every package
+[ -f "$ROOT/build/buildid.txt" ] || echo 1 >"$ROOT/build/buildid.txt"
+
+echo "== qmake + make + package =="
+docker run --rm -v "$ROOT:/src" -w /src "$IMAGE" bash -c '
+	source /root/bbndk/bbndk-env_10_3_1_995.sh >/dev/null
+	set -eu
+	mkdir -p build/ui
+	(cd build/ui && qmake -spec blackberry-armv7le-qcc CONFIG+=device ../../app/habb.pro && make -j"$(nproc)")
+	cd app && blackberry-nativepackager -package ../build/habb.bar -buildIdFile ../build/buildid.txt \
+		bar-descriptor.xml -configuration Device-Release
+	rm -f assets/.assets.index
+'
+unzip -p "$ROOT/build/habb.bar" META-INF/MANIFEST.MF | grep -E '^Package-(Id|Version):'
