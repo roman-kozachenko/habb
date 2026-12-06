@@ -32,6 +32,63 @@ static const int TodoRefreshDelayMs = 600;
 // reload the layout from the server at most this often (ms)
 static const qint64 LayoutCacheTtlMs = 6 * 3600 * 1000;
 
+// Where the login flow persists the credentials (the app's data directory,
+// survives updates).
+static QString credsStorePath()
+{
+    return QDir::homePath() + QLatin1String("/.habb-creds");
+}
+
+// Tiny key:value settings file next to the creds store (status bar
+// visibility and other UI preferences; survives restarts).
+static QString settingsStorePath()
+{
+    return QDir::homePath() + QLatin1String("/.habb-settings");
+}
+
+static QString settingsValue(const QString &key)
+{
+    QFile file(settingsStorePath());
+    if (!file.open(QIODevice::ReadOnly))
+        return QString();
+    while (!file.atEnd()) {
+        const QString line = QString::fromUtf8(file.readLine()).trimmed();
+        if (line.startsWith(key + QLatin1Char(':')))
+            return line.mid(key.length() + 1).trimmed();
+    }
+    return QString();
+}
+
+static void settingsSetValue(const QString &key, const QString &value)
+{
+    // rewrite the file, replacing (or appending) the key line
+    QStringList lines;
+    QFile in(settingsStorePath());
+    if (in.open(QIODevice::ReadOnly)) {
+        while (!in.atEnd())
+            lines.append(QString::fromUtf8(in.readLine()).trimmed());
+    }
+    bool replaced = false;
+    for (int i = 0; i < lines.size(); ++i) {
+        if (lines.at(i).startsWith(key + QLatin1Char(':'))) {
+            lines[i] = key + QLatin1Char(':') + value;
+            replaced = true;
+        }
+    }
+    if (!replaced)
+        lines.append(key + QLatin1Char(':') + value);
+    QFile out(settingsStorePath());
+    if (out.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+        for (int i = 0; i < lines.size(); ++i)
+            out.write((lines.at(i) + QLatin1Char('\n')).toUtf8());
+    }
+}
+
+// The status bar is hidden unless the user turned it on previously.
+static bool loadStatusBarVisible()
+{
+    return settingsValue(QLatin1String("statusbar")) == QLatin1String("on");
+}
 HaClient::HaClient(QObject *parent)
     : QObject(parent)
     , m_model(new ArrayDataModel(this))
@@ -47,7 +104,7 @@ HaClient::HaClient(QObject *parent)
     , m_loggedIn(false)
     , m_root(0)
     , m_aboutSheet(0)
-    , m_statusBarVisible(true)
+    , m_statusBarVisible(loadStatusBarVisible())
     , m_pane(0)
     , m_dashTabMapper(0)
     , m_todoTabMapper(0)
@@ -99,6 +156,9 @@ QString HaClient::appVersion() const
 void HaClient::toggleStatusBar()
 {
     m_statusBarVisible = !m_statusBarVisible;
+    settingsSetValue(QLatin1String("statusbar"),
+                     m_statusBarVisible ? QLatin1String("on")
+                                        : QLatin1String("off"));
     emit statusBarVisibleChanged();
     if (QObject *action = sender())
         action->setProperty("title", m_statusBarVisible
@@ -188,12 +248,7 @@ static bool parseCredsFile(const QString &path, QString *url, QString *token)
     return !url->isEmpty() && !token->isEmpty();
 }
 
-// Where the login flow persists the credentials (the app's data directory,
-// survives updates).
-static QString credsStorePath()
-{
-    return QDir::homePath() + QLatin1String("/.habb-creds");
-}
+
 
 void HaClient::saveCreds()
 {

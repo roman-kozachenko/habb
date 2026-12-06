@@ -50,6 +50,7 @@ Page {
                                             orientation: LayoutOrientation.LeftToRight
                                         }
                                     Container {
+                                        // check square: tap toggles done
                                         preferredWidth: 46
                                         preferredHeight: 46
                                         topMargin: 4
@@ -62,59 +63,80 @@ Page {
                                             textStyle.fontWeight: FontWeight.Bold
                                             textStyle.color: Color.White
                                         }
+                                        gestureHandlers: [
+                                            TapHandler {
+                                                onTapped: {
+                                                    todoItem.client.todoToggle(ListItemData.entity_id,
+                                                                  ListItemData.uid,
+                                                                  !ListItemData.done);
+                                                }
+                                            }
+                                        ]
                                     }
-                                    Label {
+                                    Container {
+                                        // the name (tap opens edit) + description
                                         layoutProperties: StackLayoutProperties {
                                             spaceQuota: 1
                                         }
                                         leftMargin: 14
-                                        text: ListItemData.summary ? ListItemData.summary : ""
-                                        textStyle.base: SystemDefaults.TextStyles.BodyText
-                                        textStyle.color: ListItemData.done ? Color.Gray : Color.Default
+                                        Label {
+                                            text: ListItemData.summary ? ListItemData.summary : ""
+                                            textStyle.base: SystemDefaults.TextStyles.BodyText
+                                            textStyle.color: ListItemData.done ? Color.Gray : Color.Default
+                                        }
+                                        // optional description from HA
+                                        Label {
+                                            visible: ListItemData.description ? true : false
+                                            text: ListItemData.description ? ListItemData.description : ""
+                                            textStyle.base: SystemDefaults.TextStyles.SmallText
+                                            textStyle.color: Color.Gray
+                                        }
+                                        // tap or long-press opens the edit dialog
+                                        // (pre-filled). NB: the runtime's
+                                        // LongPressHandler has only the
+                                        // longPressed signal (checked in
+                                        // longpresshandler.h); there is no
+                                        // longPressStarted
+                                        gestureHandlers: [
+                                            TapHandler {
+                                                onTapped: {
+                                                    todoItem.itemSheetRef.targetItem = {
+                                                        "entity_id": ListItemData.entity_id,
+                                                        "uid": ListItemData.uid
+                                                    };
+                                                    todoItem.itemFieldRef.text = ListItemData.summary
+                                                                     ? ListItemData.summary : "";
+                                                    todoItem.itemDescRef.text = ListItemData.description
+                                                                     ? ListItemData.description : "";
+                                                    todoItem.itemDueRef.text = ListItemData.due
+                                                                     ? ListItemData.due : "";
+                                                    todoItem.itemSheetRef.open();
+                                                }
+                                            },
+                                            LongPressHandler {
+                                                onLongPressed: {
+                                                    todoItem.itemSheetRef.targetItem = {
+                                                        "entity_id": ListItemData.entity_id,
+                                                        "uid": ListItemData.uid
+                                                    };
+                                                    todoItem.itemFieldRef.text = ListItemData.summary
+                                                                     ? ListItemData.summary : "";
+                                                    todoItem.itemDescRef.text = ListItemData.description
+                                                                     ? ListItemData.description : "";
+                                                    todoItem.itemDueRef.text = ListItemData.due
+                                                                     ? ListItemData.due : "";
+                                                    todoItem.itemSheetRef.open();
+                                                }
+                                            }
+                                        ]
                                     }
-                                    // optional properties from HA: description
-                                    // (under the summary) and due date (right)
                                     Label {
-                                        visible: ListItemData.description ? true : false
-                                        text: ListItemData.description ? ListItemData.description : ""
-                                        textStyle.base: SystemDefaults.TextStyles.SmallText
-                                        textStyle.color: Color.Gray
-                                    }
-                                    Label {
+                                        // optional due date, right
                                         visible: ListItemData.due ? true : false
                                         text: ListItemData.due ? ListItemData.due : ""
                                         textStyle.base: SystemDefaults.TextStyles.SmallText
                                         textStyle.color: Color.Gray
                                     }
-                                    gestureHandlers: [
-                                        TapHandler {
-                                            onTapped: {
-                                                todoItem.client.todoToggle(ListItemData.entity_id, ListItemData.uid,
-                                                              !ListItemData.done);
-                                            }
-                                        },
-                                        // long-press opens the same dialog as "Add
-                                        // item", in edit mode (pre-filled)
-                                        // NB: the runtime's LongPressHandler has
-                                        // only the longPressed signal (checked
-                                        // in longpresshandler.h); there is no
-                                        // longPressStarted
-                                        LongPressHandler {
-                                            onLongPressed: {
-                                                todoItem.itemSheetRef.targetItem = {
-                                                    "entity_id": ListItemData.entity_id,
-                                                    "uid": ListItemData.uid
-                                                };
-                                                todoItem.itemFieldRef.text = ListItemData.summary
-                                                                 ? ListItemData.summary : "";
-                                                todoItem.itemDescRef.text = ListItemData.description
-                                                                 ? ListItemData.description : "";
-                                                todoItem.itemDueRef.text = ListItemData.due
-                                                                 ? ListItemData.due : "";
-                                                todoItem.itemSheetRef.open();
-                                            }
-                                        }
-                                    ]
                                     }
                                     Container {
                                         // hairline separator, like the Clock lists
@@ -184,8 +206,11 @@ Page {
                     itemSheet.targetItem = null;
                     itemSheet.close();
                 } else {
-                    ha.todoAddItem(ha.currentTodoListId, itemField.text);
+                    ha.todoAddItem(ha.currentTodoListId, itemField.text,
+                                   itemDescField.text, itemDueField.text);
                     itemField.text = ""; // ready for the next item
+                    itemDescField.text = "";
+                    itemDueField.text = "";
                     itemField.requestFocus();
                     if (closeAfter === true)
                         itemSheet.close();
@@ -247,28 +272,24 @@ Page {
                             }
                         }
                     }
-                    // edit mode only: the extra HA item properties
+                    // extra HA item properties (both add and edit mode)
                     Label {
-                        visible: itemSheet.targetItem ? true : false
                         text: "Description"
                         textStyle.base: SystemDefaults.TextStyles.SmallText
                         textStyle.color: Color.Gray
                     }
                     TextArea {
                         id: itemDescField
-                        visible: itemSheet.targetItem ? true : false
                         hintText: "description (markdown)"
                         preferredHeight: 120
                     }
                     Label {
-                        visible: itemSheet.targetItem ? true : false
                         text: "Due date"
                         textStyle.base: SystemDefaults.TextStyles.SmallText
                         textStyle.color: Color.Gray
                     }
                     TextField {
                         id: itemDueField
-                        visible: itemSheet.targetItem ? true : false
                         hintText: "2026-12-06"
                         inputMode: TextFieldInputMode.NumbersAndPunctuation
                     }

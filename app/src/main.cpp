@@ -30,7 +30,7 @@ static void createAppMenu(HaClient *ha, QObject *parent)
             .title("About").imageSource(QUrl("asset:///images/information.png"))
             .parent(parent);
     ActionItem *statusBar = ActionItem::create()
-            .title("Hide status bar")
+            .title(ha->statusBarVisible() ? "Hide status bar" : "Show status bar")
             .imageSource(QUrl("asset:///images/reload.png"))
             .parent(parent);
     ActionItem *logout = ActionItem::create()
