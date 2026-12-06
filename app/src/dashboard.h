@@ -46,6 +46,10 @@ int applyTodoItems(QList<QVariantMap> *rows, const QVariantList &entities,
 
 bool toggleableDomain(const QString &domain);
 QString iconFor(const QString &domain);
+
+// asset path of a bundled Material Design icon for a "mdi:*" name;
+// unknown names fall back to the Home Assistant logo
+QString iconAssetForMdi(const QString &mdi);
 QVariantMap entityCard(const QString &entityId, const QString &customName,
                        const QHash<QString, QVariantMap> &states);
 

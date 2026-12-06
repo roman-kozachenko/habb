@@ -379,6 +379,25 @@ static void test_ws_framing()
                                             "\x99\xaa\xbb\xcc\xdd\xee\xff\x00", 16));
 }
 
+void test_icon_assets()
+{
+    // bundled mdi icons map to their asset, everything else to the HA logo
+    check("dashboard icon", Dash::iconAssetForMdi("mdi:view-dashboard")
+          == "asset:///images/mdi/view-dashboard.svg");
+    check("car icon", Dash::iconAssetForMdi("mdi:car-electric")
+          == "asset:///images/mdi/car-electric.svg");
+    check("docker icon", Dash::iconAssetForMdi("mdi:docker")
+          == "asset:///images/mdi/docker.svg");
+    check("map icon", Dash::iconAssetForMdi("mdi:map")
+          == "asset:///images/mdi/map.svg");
+    check("todo default icon", Dash::iconAssetForMdi("mdi:format-list-checks")
+          == "asset:///images/mdi/format-list-checks.svg");
+    check("empty icon falls back", Dash::iconAssetForMdi("")
+          == "asset:///images/mdi/home-assistant.svg");
+    check("unknown icon falls back", Dash::iconAssetForMdi("mdi:some-new-icon")
+          == "asset:///images/mdi/home-assistant.svg");
+}
+
 int main()
 {
     test_buildRows();
@@ -387,6 +406,7 @@ int main()
     test_domains();
     test_normalizeBaseUrl();
     test_flattenView();
+    test_icon_assets();
     test_ws_framing();
     std::printf("\n%s\n", g_failed ? "TESTS FAILED" : "all tests passed");
     return g_failed ? 1 : 0;

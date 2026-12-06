@@ -10,6 +10,25 @@ bool toggleableDomain(const QString &domain)
 
 // A short glyph per domain. MDI icons would need a bundled font; these are
 // plain-text-safe symbols every BB10 font has.
+// Bundled Material Design icons for the left menu. The set covers the
+// dashboards/todo lists seen in practice; unknown mdi names fall back to the
+// Home Assistant logo. Keep in sync with app/assets/images/mdi/.
+QString iconAssetForMdi(const QString &mdi)
+{
+    const QString prefix = QLatin1String("asset:///images/mdi/");
+    if (mdi == QLatin1String("mdi:view-dashboard"))
+        return prefix + QLatin1String("view-dashboard.svg");
+    if (mdi == QLatin1String("mdi:car-electric"))
+        return prefix + QLatin1String("car-electric.svg");
+    if (mdi == QLatin1String("mdi:docker"))
+        return prefix + QLatin1String("docker.svg");
+    if (mdi == QLatin1String("mdi:map"))
+        return prefix + QLatin1String("map.svg");
+    if (mdi.startsWith(QLatin1String("mdi:format-list-checks")))
+        return prefix + QLatin1String("format-list-checks.svg");
+    return prefix + QLatin1String("home-assistant.svg");
+}
+
 QString iconFor(const QString &domain)
 {
     if (domain == QLatin1String("light")) return QString::fromUtf8("\xE2\x97\x89");   // ◉

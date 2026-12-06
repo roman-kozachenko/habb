@@ -61,6 +61,7 @@ QVariantList HaClient::dashboards() const
         row[QLatin1String("index")] = i;
         row[QLatin1String("title")] = d.value(QLatin1String("title")).toString();
         row[QLatin1String("path")] = d.value(QLatin1String("path")).toString();
+        row[QLatin1String("icon")] = d.value(QLatin1String("icon")).toString();
         list.append(row);
     }
     return list;
@@ -245,6 +246,8 @@ void HaClient::rebuildTabs()
             continue;
         Tab *tab = Tab::create();
         tab->setTitle(d.value(QLatin1String("title")).toString());
+        tab->setImageSource(QUrl(Dash::iconAssetForMdi(
+                d.value(QLatin1String("icon")).toString())));
         tab->setContent(page);
         if (!page->parent())
             page->setParent(tab);
@@ -259,8 +262,9 @@ void HaClient::rebuildTabs()
         if (!page)
             continue;
         Tab *tab = Tab::create();
-        tab->setTitle(QLatin1String("To-do: ")
-                      + e.value(QLatin1String("name")).toString());
+        tab->setTitle(e.value(QLatin1String("name")).toString());
+        tab->setImageSource(QUrl(Dash::iconAssetForMdi(
+                e.value(QLatin1String("icon")).toString())));
         tab->setContent(page);
         if (!page->parent())
             page->setParent(tab);
@@ -743,6 +747,10 @@ void HaClient::onStatesReply()
             QVariantMap todo;
             todo[QLatin1String("entity_id")] = entityId;
             todo[QLatin1String("name")] = row.value(QLatin1String("name"));
+            const QString icon = attributes.value(QLatin1String("icon")).toString();
+            todo[QLatin1String("icon")] = icon.isEmpty()
+                    ? QVariant(QLatin1String("mdi:format-list-checks"))
+                    : QVariant(icon);
             m_todoEntities.append(todo);
         }
     }
