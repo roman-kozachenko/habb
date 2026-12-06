@@ -149,7 +149,7 @@ Page {
                                                                 ListItemData.uid,
                                                                 ListItemData.summary,
                                                                 ListItemData.description,
-                                                                ListItemData.due);
+                                                                ListItemData.dueIso);
                                                 }
                                             }
                                         },
@@ -160,7 +160,7 @@ Page {
                                                             ListItemData.uid,
                                                             ListItemData.summary,
                                                             ListItemData.description,
-                                                            ListItemData.due);
+                                                            ListItemData.dueIso);
                                             }
                                         }
                                     ]
@@ -198,6 +198,9 @@ Page {
                     ActionBar.placement: ActionBarPlacement.Signature
                     onTriggered: {
                         itemSheet.targetItem = null;
+                        // reset the picker first: its onValueChanged rewrites
+                        // itemDueField.text, which must end up empty
+                        duePicker.resetValue();
                         itemField.text = "";
                         itemDescField.text = "";
                         itemDueField.text = "";
@@ -232,7 +235,10 @@ Page {
                 } else {
                     ha.todoAddItem(ha.currentTodoListId, itemField.text,
                                    itemDescField.text, itemDueField.text);
-                    itemField.text = ""; // ready for the next item
+                    // ready for the next item; reset the picker first — its
+                    // onValueChanged rewrites itemDueField.text
+                    duePicker.resetValue();
+                    itemField.text = "";
                     itemDescField.text = "";
                     itemDueField.text = "";
                     itemField.requestFocus();
@@ -332,14 +338,18 @@ Page {
                         id: itemDueField
                         objectName: "itemDueField"
                         property string text: ""
+                        // DateTime mode: HA todo due supports date+time, the
+                        // calendar picker has the same date+time form
                         DateTimePicker {
                             id: duePicker
-                            mode: DateTimePickerMode.Date
+                            mode: DateTimePickerMode.DateTime
                             title: itemDueField.text == "" ? "no due date" : itemDueField.text
                             value: new Date()
                             onValueChanged: {
+                                // RFC3339 with the local offset, the form
+                                // HA's todo.update_item accepts
                                 itemDueField.text =
-                                        Qt.formatDate(duePicker.value, "yyyy-MM-dd");
+                                        ha.todoFormatDue(duePicker.value);
                             }
                         }
                         Button {

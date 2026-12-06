@@ -1660,8 +1660,14 @@ void HaClient::todoAddItem(const QString &entityId, const QString &summary,
     payload[QLatin1String("item")] = summary;
     if (!description.isEmpty())
         payload[QLatin1String("description")] = description;
-    if (!due.isEmpty())
-        payload[QLatin1String("due")] = due;
+    // HA has two due fields: due_date ("2026-12-06") and due_datetime
+    // ("2026-12-06T13:00:00+03:00"); a bare "due" is rejected with 400
+    if (!due.isEmpty()) {
+        if (due.contains(QLatin1Char('T')))
+            payload[QLatin1String("due_datetime")] = due;
+        else
+            payload[QLatin1String("due_date")] = due;
+    }
     callService(QLatin1String("todo"), QLatin1String("add_item"), payload,
                 SLOT(onTodoMutationReply()));
 }
@@ -1713,6 +1719,17 @@ void HaClient::todoOpenEditor(const QString &entityId, const QString &uid,
     target[QLatin1String("entity_id")] = entityId;
     target[QLatin1String("uid")] = uid;
     sheet->setProperty("targetItem", target);
+    // keep the DateTimePicker in sync: it keeps the previously picked value
+    // across opens, which showed a stale date for every item. Done BEFORE
+    // the text fields: resetValue()/setValue() fire the QML onValueChanged,
+    // which rewrites itemDueField.text — the loop below has the final word.
+    if (QObject *picker = sheet->findChild<QObject *>(QLatin1String("duePicker"))) {
+        const QDateTime dt = QDateTime::fromString(due, Qt::ISODate);
+        if (due.isEmpty() || !dt.isValid())
+            QMetaObject::invokeMethod(picker, "resetValue");
+        else
+            picker->setProperty("value", dt);
+    }
     struct Field { const char *name; const QString &value; };
     const Field fields[] = {
         { "itemField", summary },
@@ -1735,10 +1752,19 @@ void HaClient::todoRename(const QString &entityId, const QString &uid,
     payload[QLatin1String("entity_id")] = entityId;
     payload[QLatin1String("item")] = uid;
     payload[QLatin1String("rename")] = summary;
-    if (!description.isEmpty())
-        payload[QLatin1String("description")] = description;
-    if (!due.isEmpty())
-        payload[QLatin1String("due")] = due;
+    // always sent: an empty string clears a previously stored description
+    payload[QLatin1String("description")] = description;
+    // HA has two due fields (verified by probing the server): due_date for a
+    // plain date, due_datetime for date+time; "due" is rejected with 400.
+    // An empty due clears the stored value (due_date: null → 200).
+    if (!due.isEmpty()) {
+        if (due.contains(QLatin1Char('T')))
+            payload[QLatin1String("due_datetime")] = due;
+        else
+            payload[QLatin1String("due_date")] = due;
+    } else {
+        payload[QLatin1String("due_date")] = QVariant(); // null: clear
+    }
     callService(QLatin1String("todo"), QLatin1String("update_item"), payload,
                 SLOT(onTodoMutationReply()));
 }

@@ -1,6 +1,7 @@
 #include "dashboard.h"
 
 #include <QFile>
+#include <QDateTime>
 
 
 namespace Dash {
@@ -541,12 +542,17 @@ QList<QVariantMap> buildTodoRows(const QVariantList &entities,
             row[QLatin1String("summary")] = item.value(QLatin1String("summary")).toString();
             row[QLatin1String("description")] =
                     item.value(QLatin1String("description")).toString();
-            // due is a date ("2026-12-06") or a datetime; show the date part
-            QString due = item.value(QLatin1String("due")).toString();
+            // due is a date ("2026-12-06") or a datetime; show the time too
+            // when HA has one. dueIso keeps the raw value for the editor.
+            const QString dueIso = item.value(QLatin1String("due")).toString();
+            QString due = dueIso;
             const int t = due.indexOf(QLatin1Char('T'));
-            if (t > 0)
-                due = due.left(t);
+            if (t > 0) {
+                const QString time = due.mid(t + 1, 5);
+                due = due.left(t) + QLatin1Char(' ') + time;
+            }
             row[QLatin1String("due")] = due;
+            row[QLatin1String("dueIso")] = dueIso;
             row[QLatin1String("done")] =
                     item.value(QLatin1String("status")).toString() == QLatin1String("completed");
             // U9: active items first, completed grouped under a header row
@@ -653,6 +659,17 @@ QVariantList attrStringList(const QVariantMap &card, const QString &key)
     for (int i = 0; i < list.size(); ++i)
         out.append(list.at(i).toString());
     return out;
+}
+
+// --- todo due date (step 7) -------------------------------------------------
+
+QString formatDueIso(const QVariant &picked)
+{
+    const QDateTime dt = picked.toDateTime();
+    if (!dt.isValid())
+        return QString();
+    // Qt::ISODate adds the local offset, which HA's due datetime requires
+    return dt.toString(Qt::ISODate);
 }
 
 // --- step 6: live updates --------------------------------------------------

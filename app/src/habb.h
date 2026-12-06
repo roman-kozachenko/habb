@@ -49,6 +49,9 @@ public:
     // public: matters — QML 1.2 does not see Q_INVOKABLEs declared private.
     Q_INVOKABLE bb::cascades::ArrayDataModel *dashboardModel(int index) const;
     Q_INVOKABLE QString dashboardTitleAt(int index) const;
+    // picked JS Date -> RFC3339 with the local offset, for todo due datetimes
+    Q_INVOKABLE QString todoFormatDue(const QVariant &picked) const
+    { return Dash::formatDueIso(picked); }
     Q_PROPERTY(bb::cascades::ArrayDataModel *todoModel READ todoModel CONSTANT)
     // U12: the open todo list has no items ("No items yet" overlay)
     Q_PROPERTY(bool todoEmpty READ todoEmpty NOTIFY todoListsChanged)

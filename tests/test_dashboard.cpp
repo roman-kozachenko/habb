@@ -10,6 +10,7 @@
 #include <QList>
 #include <QString>
 #include <QVariantMap>
+#include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -225,8 +226,8 @@ static void test_todoRows()
     QList<QVariantMap> rowsDesc = buildTodoRows(entities, itemsDesc);
     check("todo: description passthrough",
           rowsDesc[0]["description"] == "2%, \"простоквашино\"\nline2");
-    check("todo: due datetime trimmed to date",
-          rowsDesc[0]["due"] == "2026-12-06", rowsDesc[0]["due"].toString());
+    check("todo: due datetime shows time",
+          rowsDesc[0]["due"] == "2026-12-06 13:00", rowsDesc[0]["due"].toString());
     check("todo: plain due date kept",
           (i4["due"] = "2027-01-02",
            itemsDesc.insert("todo.shopping", QList<QVariantMap>() << i4),
@@ -260,6 +261,14 @@ static void test_todoRows()
     items3.insert("todo.shopping", shopping3);
     const int structural = applyTodoItems(&rows, entities, items3);
     check("todo apply: structural -> -1", structural == -1, QString::number(structural));
+
+    // formatDueIso: picked datetime -> RFC3339 with the local offset
+    QDateTime picked(QDate(2026, 12, 6), QTime(13, 0, 0), Qt::LocalTime);
+    const QString iso = formatDueIso(QVariant(picked));
+    check("due iso: local offset present", iso.startsWith("2026-12-06T13:00:00")
+          && (iso.contains("+") || iso.contains("-")),
+          iso.toStdString().c_str());
+    check("due iso: invalid -> empty", formatDueIso(QVariant()) == "");
 }
 
 static void test_domains()

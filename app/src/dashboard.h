@@ -85,6 +85,13 @@ double climateStep(const QVariantMap &card);
 // as a clean QVariantList of strings
 QVariantList attrStringList(const QVariantMap &card, const QString &key);
 
+// --- todo due date (step 7) -------------------------------------------------
+
+// A picked QDateTime -> RFC3339 string with the local UTC offset
+// ("2026-12-06T13:00:00+03:00"), the form HA's todo.update_item accepts.
+// Empty input -> empty string.
+QString formatDueIso(const QVariant &picked);
+
 // --- step 6: live updates --------------------------------------------------
 
 // Parse one websocket "event" message of event_type state_changed (HA
