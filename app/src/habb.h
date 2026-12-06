@@ -24,6 +24,7 @@ class NavigationPane;
 
 #include "dashboard.h"
 #include "haws.h"
+#include "haapi.h"
 
 // C6: no REST request hangs forever — abort() turns the reply into an error
 // the existing handlers already understand (Assist overrides it with a
@@ -235,7 +236,6 @@ private slots:
     void onLiveWsFailed(const QString &error);
     void onLiveWsClosed();
     void sendLivePing();
-    void sslIgnore(QNetworkReply *reply);
     void rebuildTabs();        // left menu: dashboard + to-do list tabs
 
 private:
@@ -263,8 +263,6 @@ private:
     // POST /api/services/<domain>/<service> with Dash::jsonBody(payload) (C3)
     void callService(const QString &domain, const QString &service,
                      const QVariantMap &payload, const char *member);
-    // C6: abort the reply after ms of silence
-    void watchReply(QNetworkReply *reply, int ms);
     void fetchAllTodoItems();
     void afterTodoMutation();
     void applyCardState(const QString &entityId, const QString &state);
@@ -279,7 +277,7 @@ private:
     QVariantMap effectivePipeline() const; // selected row, else preferred
     void scrollToAssistEnd(); // keep the newest chat bubble visible
 
-    QNetworkAccessManager m_nam;
+    HaApi m_api; // REST: manager, TLS policy (C2), timeout (C6), headers
     bb::cascades::ArrayDataModel *m_todoModel;
     QList<bb::cascades::ArrayDataModel *> m_dashModels; // C10: one per tab
     QList<QList<QVariantMap> > m_dashRows;              // rows per tab

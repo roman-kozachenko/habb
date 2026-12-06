@@ -8,8 +8,8 @@ QT += declarative network gui
 LIBS += -lbbcascades -lbbdata -lbps -lscreen
 QMAKE_CXXFLAGS += -Wno-psabi
 
-SOURCES += src/main.cpp src/habb.cpp src/dashboard.cpp src/haws.cpp
-HEADERS += src/habb.h src/dashboard.h src/haws.h
+SOURCES += src/main.cpp src/habb.cpp src/dashboard.cpp src/haws.cpp src/settings.cpp src/haapi.cpp
+HEADERS += src/habb.h src/dashboard.h src/haws.h src/settings.h src/haapi.h
 
 DESTDIR = app
 OBJECTS_DIR = obj

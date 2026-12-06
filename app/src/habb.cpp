@@ -27,6 +27,7 @@
 #include <QSignalMapper>
 
 #include "version.h"
+#include "settings.h"
 
 using namespace bb::cascades;
 using bb::data::JsonDataAccess;
@@ -35,69 +36,17 @@ static const int TodoRefreshDelayMs = 600;
 // reload the layout from the server at most this often (ms)
 static const qint64 LayoutCacheTtlMs = 6 * 3600 * 1000;
 
-// Where the login flow persists the credentials (the app's data directory,
-// survives updates).
-static QString credsStorePath()
-{
-    return QDir::homePath() + QLatin1String("/.habb-creds");
-}
-
-// Tiny key:value settings file next to the creds store (status bar
-// visibility and other UI preferences; survives restarts).
-static QString settingsStorePath()
-{
-    return QDir::homePath() + QLatin1String("/.habb-settings");
-}
-
-static QString settingsValue(const QString &key)
-{
-    QFile file(settingsStorePath());
-    if (!file.open(QIODevice::ReadOnly))
-        return QString();
-    while (!file.atEnd()) {
-        const QString line = QString::fromUtf8(file.readLine()).trimmed();
-        if (line.startsWith(key + QLatin1Char(':')))
-            return line.mid(key.length() + 1).trimmed();
-    }
-    return QString();
-}
-
-static void settingsSetValue(const QString &key, const QString &value)
-{
-    // rewrite the file, replacing (or appending) the key line
-    QStringList lines;
-    QFile in(settingsStorePath());
-    if (in.open(QIODevice::ReadOnly)) {
-        while (!in.atEnd())
-            lines.append(QString::fromUtf8(in.readLine()).trimmed());
-    }
-    bool replaced = false;
-    for (int i = 0; i < lines.size(); ++i) {
-        if (lines.at(i).startsWith(key + QLatin1Char(':'))) {
-            lines[i] = key + QLatin1Char(':') + value;
-            replaced = true;
-        }
-    }
-    if (!replaced)
-        lines.append(key + QLatin1Char(':') + value);
-    QByteArray data;
-    for (int i = 0; i < lines.size(); ++i)
-        data += (lines.at(i) + QLatin1Char('\n')).toUtf8();
-    // atomic + 600: the file sits next to the token
-    Dash::writeFileAtomic(settingsStorePath(), data);
-}
-
 // The status bar is hidden unless the user turned it on previously.
 static bool loadStatusBarVisible()
 {
-    return settingsValue(QLatin1String("statusbar")) == QLatin1String("on");
+    return Settings::value(QLatin1String("statusbar")) == QLatin1String("on");
 }
 
 // C2: certificate verification is off by default — the phone's OpenSSL 1.0
 // may not have the modern chain; the user can turn it on in Settings.
 static bool loadVerifyTls()
 {
-    return settingsValue(QLatin1String("verifyTls")) == QLatin1String("on");
+    return Settings::value(QLatin1String("verifyTls")) == QLatin1String("on");
 }
 HaClient::HaClient(QObject *parent)
     : QObject(parent)
@@ -116,6 +65,7 @@ HaClient::HaClient(QObject *parent)
     , m_detailPage(0)
     , m_statusBarVisible(loadStatusBarVisible())
     , m_verifyTls(loadVerifyTls())
+    , m_api(this)
     , m_pane(0)
     , m_dashTabMapper(0)
     , m_todoTabMapper(0)
@@ -136,6 +86,7 @@ HaClient::HaClient(QObject *parent)
     , m_liveAuthSent(false)
 {
     qsrand(static_cast<uint>(QDateTime::currentMSecsSinceEpoch() & 0x7fffffff));
+    m_api.setVerifyTls(m_verifyTls);
     connect(this, SIGNAL(dashboardsChanged()), this, SLOT(rebuildTabs()));
     connect(this, SIGNAL(todoListsChanged()), this, SLOT(rebuildTabs()));
     // 5.2: slider drags spam setLightBrightness; one command per pause
@@ -195,7 +146,7 @@ QString HaClient::appVersion() const
 void HaClient::toggleStatusBar()
 {
     m_statusBarVisible = !m_statusBarVisible;
-    settingsSetValue(QLatin1String("statusbar"),
+    Settings::setValue(QLatin1String("statusbar"),
                      m_statusBarVisible ? QLatin1String("on")
                                         : QLatin1String("off"));
     emit statusBarVisibleChanged();
@@ -210,7 +161,8 @@ void HaClient::setVerifyTls(bool on)
     if (m_verifyTls == on)
         return;
     m_verifyTls = on;
-    settingsSetValue(QLatin1String("verifyTls"),
+    m_api.setVerifyTls(on);
+    Settings::setValue(QLatin1String("verifyTls"),
                      on ? QLatin1String("on") : QLatin1String("off"));
     emit verifyTlsChanged();
 }
@@ -298,35 +250,14 @@ void HaClient::setTodoStatus(const QString &status)
     }
 }
 
-// The minimal creds file: "url: <value>" and "token: <value>" lines.
-static bool parseCredsFile(const QString &path, QString *url, QString *token)
-{
-    QFile file(path);
-    if (!file.open(QIODevice::ReadOnly))
-        return false;
-    while (!file.atEnd()) {
-        const QString line = QString::fromUtf8(file.readLine()).trimmed();
-        if (line.startsWith(QLatin1String("url:")))
-            *url = line.mid(4).trimmed();
-        else if (line.startsWith(QLatin1String("token:")))
-            *token = line.mid(6).trimmed();
-    }
-    return !url->isEmpty() && !token->isEmpty();
-}
-
-
-
 void HaClient::saveCreds()
 {
-    // C15: atomically, owner-only permissions (the file holds the token)
-    Dash::writeFileAtomic(credsStorePath(),
-                          QString::fromLatin1("url: %1\ntoken: %2\n")
-                          .arg(m_url, m_token).toUtf8());
+    Settings::saveCreds(m_url, m_token);
 }
 
 void HaClient::dropCreds()
 {
-    QFile::remove(credsStorePath());
+    Settings::dropCreds();
 }
 
 // Credentials come from, in order: the already loaded values and the login
@@ -339,13 +270,14 @@ bool HaClient::loadCreds(QString *url, QString *token, QString *error)
         *token = m_token;
         return true;
     }
-    qDebug() << "habb: loadCreds store=" << credsStorePath()
+    qDebug() << "habb: loadCreds store=" << Settings::credsPath()
              << "cwd=" << QDir::currentPath()
              << "home=" << QDir::homePath();
-    if (parseCredsFile(credsStorePath(), url, token)) {
+    if (Settings::loadCreds(url, token)) {
         m_url = *url;
         m_token = *token;
         m_lastUrl = m_url;
+        m_api.configure(m_url, m_token);
         return true;
     }
     *error = QLatin1String("not logged in");
@@ -509,7 +441,7 @@ void HaClient::setLoginError(const QString &error)
 void HaClient::init()
 {
     QString url, token, error;
-    m_pipelineId = settingsValue(QLatin1String("pipeline"));
+    m_pipelineId = Settings::value(QLatin1String("pipeline"));
     if (loadCreds(&url, &token, &error)) {
         qDebug() << "habb: creds loaded, url=" << url;
         setLoggedIn(true);
@@ -536,12 +468,8 @@ void HaClient::login(const QString &urlIn, const QString &token)
     m_loginTokenPending = token.trimmed();
     m_lastUrl = url; // prefill for the next attempt, not a credential
     setLoginError(QLatin1String("checking..."));
-    QNetworkRequest request(QUrl(m_loginUrlPending + QLatin1String("/api/")));
-    request.setRawHeader("Authorization", "Bearer " + m_loginTokenPending.toUtf8());
-    QNetworkReply *reply = m_nam.get(request);
-    sslIgnore(reply);
-    watchReply(reply, RequestTimeoutMs);
-    connect(reply, SIGNAL(finished()), this, SLOT(onLoginReply()));
+    m_api.probe(m_loginUrlPending, m_loginTokenPending, this,
+                SLOT(onLoginReply()), RequestTimeoutMs);
 }
 
 void HaClient::onLoginReply()
@@ -554,6 +482,7 @@ void HaClient::onLoginReply()
     if (reply->error() == QNetworkReply::NoError) {
         m_url = m_loginUrlPending;
         m_token = m_loginTokenPending;
+        m_api.configure(m_url, m_token);
         saveCreds();
         setLoginError(QString());
         setLoggedIn(true);
@@ -846,45 +775,17 @@ void HaClient::refresh()
         reloadLayout();
 }
 
-void HaClient::sslIgnore(QNetworkReply *reply)
-{
-    // C2: trust-any is the default (the phone's OpenSSL 1.0 may not have the
-    // modern chain); the Settings toggle switches real verification on.
-    if (!m_verifyTls)
-        reply->ignoreSslErrors();
-}
-
-// C6: abort the reply after ms of silence; the caller's finished handler
-// sees a normal error reply (OperationCanceledError).
-void HaClient::watchReply(QNetworkReply *reply, int ms)
-{
-    QTimer *timer = new QTimer(reply);
-    timer->setSingleShot(true);
-    QObject::connect(timer, SIGNAL(timeout()), reply, SLOT(abort()));
-    timer->start(ms);
-}
-
 void HaClient::callService(const QString &domain, const QString &service,
                            const QVariantMap &payload, const char *member)
 {
-    // C3: the body is always serialized through Dash::jsonBody — hand-built
-    // .arg() JSON breaks on quotes/backslashes/newlines in values.
-    post(QLatin1String("/api/services/") + domain + QLatin1Char('/') + service,
-         Dash::jsonBody(payload), member);
+    m_api.callService(domain, service, payload, this, member,
+                      RequestTimeoutMs);
 }
 
 QNetworkReply *HaClient::post(const QString &path, const QByteArray &body,
                               const char *member, int timeoutMs)
 {
-    qDebug() << "habb: post" << (m_url + path);
-    QNetworkRequest request(QUrl(m_url + path));
-    request.setRawHeader("Authorization", "Bearer " + m_token.toUtf8());
-    request.setRawHeader("Content-Type", "application/json");
-    QNetworkReply *reply = m_nam.post(request, body);
-    sslIgnore(reply);
-    watchReply(reply, timeoutMs);
-    connect(reply, SIGNAL(finished()), this, member);
-    return reply;
+    return m_api.post(path, body, this, member, timeoutMs);
 }
 
 // Replace the model content: per-index when the structure is the same
@@ -1005,13 +906,8 @@ void HaClient::rebuildTodoRows()
 
 void HaClient::getStates()
 {
-    qDebug() << "habb: getStates" << (m_url + "/api/states");
-    QNetworkRequest request(QUrl(m_url + "/api/states"));
-    request.setRawHeader("Authorization", "Bearer " + m_token.toUtf8());
-    QNetworkReply *reply = m_nam.get(request);
-    sslIgnore(reply);
-    watchReply(reply, RequestTimeoutMs);
-    connect(reply, SIGNAL(finished()), this, SLOT(onStatesReply()));
+    m_api.get(QLatin1String("/api/states"), this, SLOT(onStatesReply()),
+              RequestTimeoutMs);
 }
 
 void HaClient::onStatesReply()
@@ -1952,7 +1848,7 @@ void HaClient::selectPipeline(const QString &id)
     if (m_pipelineId == id)
         return;
     m_pipelineId = id;
-    settingsSetValue(QLatin1String("pipeline"), id);
+    Settings::setValue(QLatin1String("pipeline"), id);
     // a conversation belongs to one agent: switching resets the chat
     m_assistConversationId.clear();
     emit pipelinesChanged();
@@ -2044,7 +1940,7 @@ void HaClient::onPipelineWsMessage(const QString &jsonIn)
         }
         if (!exists) {
             m_pipelineId.clear();
-            settingsSetValue(QLatin1String("pipeline"), QString());
+            Settings::setValue(QLatin1String("pipeline"), QString());
         }
     }
     m_pipelines.clear();

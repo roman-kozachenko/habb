@@ -338,12 +338,24 @@ Page {
                         id: itemDueField
                         objectName: "itemDueField"
                         property string text: ""
+
+                        // the picker title shows "2026-12-06 16:50",
+                        // not the raw RFC3339 string (it was cut off)
+                        function dueTitle(iso) {
+                            if (!iso)
+                                return "no due date";
+                            var t = iso.indexOf("T");
+                            if (t > 0)
+                                return iso.substring(0, t) + " "
+                                        + iso.substring(t + 1, t + 6);
+                            return iso;
+                        }
                         // DateTime mode: HA todo due supports date+time, the
                         // calendar picker has the same date+time form
                         DateTimePicker {
                             id: duePicker
                             mode: DateTimePickerMode.DateTime
-                            title: itemDueField.text == "" ? "no due date" : itemDueField.text
+                            title: itemDueField.dueTitle(itemDueField.text)
                             value: new Date()
                             onValueChanged: {
                                 // RFC3339 with the local offset, the form

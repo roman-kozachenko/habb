@@ -33,6 +33,10 @@ docker run --rm -v "$ROOT:/src" -w /src "$TESTIMAGE" bash -c '
 		tests/test_dashboard.cpp app/src/dashboard.cpp \
 		-lQtCore -o build/test_dashboard
 	./build/test_dashboard
+	g++ -I/usr/include/qt4 -I/usr/include/qt4/QtCore -Iapp/src \
+		tests/test_settings.cpp app/src/settings.cpp app/src/dashboard.cpp \
+		-lQtCore -o build/test_settings
+	HOME=/tmp/habb-test-home ./build/test_settings
 '
 
 echo "== QML parse check (Qt 4.8) =="
