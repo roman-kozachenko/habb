@@ -2,7 +2,7 @@
 <qnx xmlns="http://www.qnx.com/schemas/application/1.0">
     <id>uk.kozachenko.habb</id>
     <name>HABB</name>
-    <versionNumber>0.2.0</versionNumber>
+    <versionNumber>1.0.0</versionNumber>
     <!-- Overwritten at packaging by -buildIdFile (scripts/build.sh): the installer
          keeps the old app when Package-Version (versionNumber.buildId) didn't change. -->
     <buildId>1</buildId>
