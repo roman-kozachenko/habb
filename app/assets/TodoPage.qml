@@ -96,7 +96,7 @@ Page {
                                                               !ListItemData.done);
                                             }
                                         }
-                                    ],
+                                    ]
                                     contextActions: [
                                         ActionSet {
                                             ActionItem {
