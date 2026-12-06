@@ -67,6 +67,11 @@ TabbedPane {
 
                                     // a card
                                     Container {
+                                        id: cardA
+                                        // ListItemComponent delegates run in an
+                                        // isolated context: alias the document
+                                        // context property via a binding
+                                        property variant client: ha
                                         visible: ListItemData.a ? ListItemData.a.entity_id ? true : false : false
                                         layoutProperties: StackLayoutProperties {
                                             spaceQuota: 1
@@ -141,7 +146,7 @@ TabbedPane {
                                                 onTapped: {
                                                     var card = ListItemData.a;
                                                     if (card && card.toggleable)
-                                                        ha.toggleCard(card.entity_id, card.domain, card.state != "on");
+                                                        cardA.client.toggleCard(card.entity_id, card.domain, card.state != "on");
                                                 }
                                             }
                                         ]
@@ -149,6 +154,8 @@ TabbedPane {
 
                                     // b card
                                     Container {
+                                        id: cardB
+                                        property variant client: ha
                                         visible: ListItemData.b ? ListItemData.b.entity_id ? true : false : false
                                         layoutProperties: StackLayoutProperties {
                                             spaceQuota: 1
@@ -223,7 +230,7 @@ TabbedPane {
                                                 onTapped: {
                                                     var card = ListItemData.b;
                                                     if (card && card.toggleable)
-                                                        ha.toggleCard(card.entity_id, card.domain, card.state != "on");
+                                                        cardB.client.toggleCard(card.entity_id, card.domain, card.state != "on");
                                                 }
                                             }
                                         ]
@@ -301,13 +308,15 @@ TabbedPane {
 
                                 // -- list header --
                                 Container {
+                                    id: listHeader
+                                    property variant addSheetRef: addItemSheet
+                                    property variant addFieldRef: addItemField
                                     visible: ListItemData.ItemType == "todolist"
                                     preferredWidth: Infinity
                                     topMargin: 14
                                     bottomMargin: 6
                                     Container {
                                         preferredWidth: Infinity
-                                        background: Color.create("#40808080")
                                         topPadding: 7
                                         bottomPadding: 7
                                         leftPadding: 10
@@ -322,9 +331,9 @@ TabbedPane {
                                                 ActionItem {
                                                     title: "Add item"
                                                     onTriggered: {
-                                                        addItemSheet.targetList = ListItemData;
-                                                        addItemField.text = "";
-                                                        addItemSheet.open();
+                                                        listHeader.addSheetRef.targetList = ListItemData;
+                                                        listHeader.addFieldRef.text = "";
+                                                        listHeader.addSheetRef.open();
                                                     }
                                                 }
                                             }
@@ -334,6 +343,10 @@ TabbedPane {
 
                                 // -- one item --
                                 Container {
+                                    id: todoItem
+                                    property variant client: ha
+                                    property variant editSheetRef: editSheet
+                                    property variant editFieldRef: editField
                                     visible: ListItemData.ItemType == "todoitem"
                                     preferredWidth: Infinity
                                     topPadding: 8
@@ -368,7 +381,7 @@ TabbedPane {
                                     gestureHandlers: [
                                         TapHandler {
                                             onTapped: {
-                                                ha.todoToggle(ListItemData.entity_id, ListItemData.uid,
+                                                todoItem.client.todoToggle(ListItemData.entity_id, ListItemData.uid,
                                                               !ListItemData.done);
                                             }
                                         }
@@ -378,19 +391,19 @@ TabbedPane {
                                             ActionItem {
                                                 title: "Edit"
                                                 onTriggered: {
-                                                    editSheet.targetItem = {
+                                                    todoItem.editSheetRef.targetItem = {
                                                         "entity_id": ListItemData.entity_id,
                                                         "uid": ListItemData.uid
                                                     };
-                                                    editField.text = ListItemData.summary
+                                                    todoItem.editFieldRef.text = ListItemData.summary
                                                                      ? ListItemData.summary : "";
-                                                    editSheet.open();
+                                                    todoItem.editSheetRef.open();
                                                 }
                                             }
                                             ActionItem {
                                                 title: "Delete"
                                                 onTriggered: {
-                                                    ha.todoDeleteItem(ListItemData.entity_id, ListItemData.uid);
+                                                    todoItem.client.todoDeleteItem(ListItemData.entity_id, ListItemData.uid);
                                                 }
                                             }
                                         }
