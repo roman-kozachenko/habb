@@ -46,6 +46,7 @@ HaClient::HaClient(QObject *parent)
     , m_loggedIn(false)
     , m_root(0)
     , m_aboutSheet(0)
+    , m_statusBarVisible(true)
     , m_pane(0)
     , m_dashTabMapper(0)
     , m_todoTabMapper(0)
@@ -92,6 +93,16 @@ QString HaClient::dashboardTitle() const
 QString HaClient::appVersion() const
 {
     return QString::fromLatin1(HABB_VERSION);
+}
+
+void HaClient::toggleStatusBar()
+{
+    m_statusBarVisible = !m_statusBarVisible;
+    emit statusBarVisibleChanged();
+    if (QObject *action = sender())
+        action->setProperty("title", m_statusBarVisible
+                            ? QVariant(QString::fromLatin1("Hide status bar"))
+                            : QVariant(QString::fromLatin1("Show status bar")));
 }
 
 void HaClient::showAbout()

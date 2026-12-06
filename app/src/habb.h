@@ -38,6 +38,8 @@ class HaClient : public QObject
     Q_PROPERTY(bb::cascades::ArrayDataModel *model READ model CONSTANT)
     Q_PROPERTY(bb::cascades::ArrayDataModel *todoModel READ todoModel CONSTANT)
     Q_PROPERTY(QString status READ status NOTIFY statusChanged)
+    // the one-line "log" under the title bar; hidden by the swipe-down menu
+    Q_PROPERTY(bool statusBarVisible READ statusBarVisible NOTIFY statusBarVisibleChanged)
     Q_PROPERTY(QString todoStatus READ todoStatus NOTIFY todoStatusChanged)
     // [{index, title, path}] for the picker sheet; filled from the cache at
     // startup and refreshed from the server by reloadLayout()
@@ -62,6 +64,7 @@ public:
     bb::cascades::ArrayDataModel *model();
     bb::cascades::ArrayDataModel *todoModel();
     QString status() const;
+    bool statusBarVisible() const { return m_statusBarVisible; }
     QString todoStatus() const;
     QVariantList dashboards() const;
     int dashboardIndex() const;
@@ -79,6 +82,8 @@ public:
     void init();
 
     Q_SLOT void refresh(); // also the swipe-down menu (C++ connect)
+    // flip statusBarVisible; also re-titles the menu action via sender()
+    Q_SLOT void toggleStatusBar();
     // login flow: validates url+token against GET /api/ and saves them
     Q_INVOKABLE void login(const QString &url, const QString &token);
     Q_SLOT void logout();
@@ -104,6 +109,7 @@ public:
 
 signals:
     void statusChanged();
+    void statusBarVisibleChanged();
     void todoStatusChanged();
     void dashboardChanged();
     void dashboardsChanged();
@@ -189,6 +195,7 @@ private:
     QObject *m_root;
     // About sheet, built in C++ on first showAbout()
     bb::cascades::Sheet *m_aboutSheet;
+    bool m_statusBarVisible;
     // the root pane; C++ builds the left menu tabs (dashboards + to-do lists)
     bb::cascades::TabbedPane *m_pane;
     QString m_selectedTodoList;

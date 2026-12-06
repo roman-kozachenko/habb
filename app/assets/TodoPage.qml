@@ -12,6 +12,7 @@ Page {
                 rightPadding: 10
 
                 Label {
+                    visible: ha.statusBarVisible
                     text: ha.todoStatus
                     textStyle.base: SystemDefaults.TextStyles.SmallText
                     textStyle.color: Color.Gray

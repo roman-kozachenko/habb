@@ -12,6 +12,7 @@ Page {
                 }
 
                 Label {
+                    visible: ha.statusBarVisible
                     text: ha.status
                     textStyle.base: SystemDefaults.TextStyles.SmallText
                     textStyle.color: Color.Gray
