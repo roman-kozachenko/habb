@@ -43,6 +43,59 @@ ALLOWED_QTQUICK_VISUALS = re.compile(
     r"^(\s*(?:\/\/.*)?$)")  # a line with a banned visual type must be a comment
 
 
+
+# Document-scope identifiers a ListItemComponent delegate cannot resolve in
+# event handlers (Cascades delegates run in an isolated context; found via
+# 'ReferenceError: Can't find variable: ha' in slog2). Alias them through a
+# delegate-local 'property variant x: <id>' binding instead.
+DOCUMENT_IDS = r"\b(ha|haClient|loginSheet|addItemSheet|editSheet|newListSheet"
+DOCUMENT_IDS += r"|editField|addItemField|newListField|dashboardPickerModel|addListPickerModel)\b"
+ALIAS_DEF = re.compile(r"^\s*property variant \w+\s*:")
+
+
+def delegate_blocks(lines):
+    """yield (start_line_index, end_line_index) of ListItemComponent blocks"""
+    out = []
+    i = 0
+    while i < len(lines):
+        if "ListItemComponent" in lines[i]:
+            j = i
+            depth = 0
+            started = False
+            while j < len(lines):
+                for ch in lines[j]:
+                    if ch == "{":
+                        depth += 1
+                        started = True
+                    elif ch == "}":
+                        depth -= 1
+                if started and depth <= 0:
+                    break
+                j += 1
+            out.append((i, j))
+            i = j
+        i += 1
+    return out
+
+
+def check_delegates(path, lines, errors):
+    for start, end in delegate_blocks(lines):
+        for idx in range(start, end + 1):
+            line = lines[idx]
+            stripped = line.strip()
+            if stripped.startswith("//") or stripped.startswith("*"):
+                continue
+            if ALIAS_DEF.match(line):
+                continue  # the alias definition itself is the workaround
+            if re.search(DOCUMENT_IDS, line):
+                errors.append(
+                    "%s:%d: a ListItemComponent delegate cannot resolve "
+                    "document ids or context properties in handlers "
+                    "(isolated context); alias it: "
+                    "'property variant x: <id>' and use x inside handlers"
+                    % (os.path.relpath(path, ASSETS), idx + 1))
+
+
 def find_assets():
     out = []
     for root, _dirs, files in os.walk(ASSETS):
@@ -61,6 +114,7 @@ def main():
     for path in files:
         with open(path, "r", encoding="utf-8") as f:
             lines = f.readlines()
+        check_delegates(path, lines, errors)
         for lineno, line in enumerate(lines, 1):
             stripped = line.strip()
             if stripped.startswith("//") or stripped.startswith("*"):

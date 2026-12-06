@@ -9,7 +9,13 @@
 #include <QDebug>
 #include <QNetworkRequest>
 
+#include <bb/cascades/Page>
+#include <bb/cascades/Tab>
+#include <bb/cascades/TabbedPane>
+#include <bb/cascades/QmlDocument>
 #include <bb/data/JsonDataAccess>
+
+#include <QSignalMapper>
 
 using namespace bb::cascades;
 using bb::data::JsonDataAccess;
@@ -31,8 +37,13 @@ HaClient::HaClient(QObject *parent)
     , m_wsPending(0)
     , m_loggedIn(false)
     , m_root(0)
+    , m_pane(0)
+    , m_dashTabMapper(0)
+    , m_todoTabMapper(0)
 {
     qsrand(static_cast<uint>(QDateTime::currentMSecsSinceEpoch() & 0x7fffffff));
+    connect(this, SIGNAL(dashboardsChanged()), this, SLOT(rebuildTabs()));
+    connect(this, SIGNAL(todoListsChanged()), this, SLOT(rebuildTabs()));
 }
 
 ArrayDataModel *HaClient::model() { return m_model; }
@@ -56,6 +67,25 @@ QVariantList HaClient::dashboards() const
 }
 
 int HaClient::dashboardIndex() const { return m_dashboardIndex; }
+
+QString HaClient::dashboardTitle() const
+{
+    const QVariantList dashes = dashboards();
+    if (m_dashboardIndex >= 0 && m_dashboardIndex < dashes.size())
+        return dashes.at(m_dashboardIndex).toMap()
+                .value(QLatin1String("title")).toString();
+    return QLatin1String("HABB");
+}
+
+QString HaClient::todoListTitle() const
+{
+    for (int i = 0; i < m_todoEntities.size(); ++i) {
+        const QVariantMap e = m_todoEntities.at(i).toMap();
+        if (e.value(QLatin1String("entity_id")).toString() == m_selectedTodoList)
+            return e.value(QLatin1String("name")).toString();
+    }
+    return QLatin1String("To-do");
+}
 
 QVariantList HaClient::todoLists() const
 {
@@ -162,7 +192,86 @@ void HaClient::setLoggedIn(bool on)
 void HaClient::attachRoot(QObject *root)
 {
     m_root = root;
+    m_pane = qobject_cast<TabbedPane *>(root);
+    if (m_pane) {
+        m_dashTabMapper = new QSignalMapper(this);
+        m_todoTabMapper = new QSignalMapper(this);
+        connect(m_dashTabMapper, SIGNAL(mapped(int)), this, SLOT(selectDashboard(int)));
+        connect(m_todoTabMapper, SIGNAL(mapped(QString)), this, SLOT(selectTodoList(QString)));
+        rebuildTabs();
+    }
     updateLoginSheet();
+}
+
+// One page instance per tab; every page binds to the same HaClient models.
+bb::cascades::Page *HaClient::makePage(const char *asset)
+{
+    QmlDocument *qml = QmlDocument::create(asset).parent(this);
+    if (!qml || qml->hasErrors())
+        return 0;
+    qml->setContextProperty("ha", this);
+    Page *page = qml->createRootObject<Page>();
+    return page;
+}
+
+// The left menu (tab drawer): one tab per dashboard, one per to-do list.
+// Rebuilt only when the menu structure actually changes.
+void HaClient::rebuildTabs()
+{
+    if (!m_pane)
+        return;
+
+    QString sig;
+    const QVariantList dashes = dashboards();
+    for (int i = 0; i < dashes.size(); ++i)
+        sig += dashes.at(i).toMap().value(QLatin1String("title")).toString() + QLatin1Char('|');
+    sig += QLatin1Char('#');
+    for (int i = 0; i < m_todoEntities.size(); ++i)
+        sig += m_todoEntities.at(i).toMap().value(QLatin1String("entity_id")).toString()
+                + QLatin1Char(',');
+    if (sig == m_tabsSignature)
+        return;
+    m_tabsSignature = sig;
+
+    while (m_pane->count() > 0) {
+        Tab *tab = m_pane->at(0);
+        m_pane->remove(tab);
+        tab->deleteLater();
+    }
+
+    for (int i = 0; i < dashes.size(); ++i) {
+        const QVariantMap d = dashes.at(i).toMap();
+        Page *page = makePage("asset:///DashboardPage.qml");
+        if (!page)
+            continue;
+        Tab *tab = Tab::create();
+        tab->setTitle(d.value(QLatin1String("title")).toString());
+        tab->setContent(page);
+        if (!page->parent())
+            page->setParent(tab);
+        connect(tab, SIGNAL(triggered()), m_dashTabMapper, SLOT(map()));
+        m_dashTabMapper->setMapping(tab, i);
+        m_pane->add(tab);
+    }
+
+    for (int i = 0; i < m_todoEntities.size(); ++i) {
+        const QVariantMap e = m_todoEntities.at(i).toMap();
+        Page *page = makePage("asset:///TodoPage.qml");
+        if (!page)
+            continue;
+        Tab *tab = Tab::create();
+        tab->setTitle(QLatin1String("To-do: ")
+                      + e.value(QLatin1String("name")).toString());
+        tab->setContent(page);
+        if (!page->parent())
+            page->setParent(tab);
+        connect(tab, SIGNAL(triggered()), m_todoTabMapper, SLOT(map()));
+        m_todoTabMapper->setMapping(tab, e.value(QLatin1String("entity_id")).toString());
+        m_pane->add(tab);
+    }
+
+    if (m_pane->count() > 0)
+        m_pane->setActiveTab(m_pane->at(0));
 }
 
 void HaClient::updateLoginSheet()
@@ -551,6 +660,37 @@ void HaClient::selectDashboard(int index)
     setStatus(QLatin1String("dashboard switched"));
 }
 
+void HaClient::selectTodoList(const QString &entityId)
+{
+    if (m_selectedTodoList == entityId)
+        return;
+    m_selectedTodoList = entityId;
+    emit todoSelectionChanged();
+    rebuildTodoRows();
+    if (!m_todoItems.contains(entityId))
+        loadTodos(); // items of this list are not fetched yet
+}
+
+// To-do rows show only the selected list; with no selection the first one.
+void HaClient::rebuildTodoRows()
+{
+    if (m_selectedTodoList.isEmpty() && !m_todoEntities.isEmpty()) {
+        m_selectedTodoList = m_todoEntities.at(0).toMap()
+                .value(QLatin1String("entity_id")).toString();
+        emit todoSelectionChanged();
+    }
+    QVariantList entities;
+    for (int i = 0; i < m_todoEntities.size(); ++i) {
+        const QVariantMap e = m_todoEntities.at(i).toMap();
+        if (m_selectedTodoList.isEmpty()
+                || e.value(QLatin1String("entity_id")).toString() == m_selectedTodoList)
+            entities.append(e);
+    }
+    const int before = m_todoRows.size();
+    m_todoRows = Dash::buildTodoRows(entities, m_todoItems);
+    syncModel(m_todoModel, m_todoRows, m_todoRows.size() == before);
+}
+
 void HaClient::getStates()
 {
     qDebug() << "habb: getStates" << (m_url + "/api/states");
@@ -729,9 +869,7 @@ void HaClient::onTodoListReply()
     if (m_pendingTodoLists > 0)
         return; // more lists are still coming
 
-    const int before = m_todoRows.size();
-    m_todoRows = Dash::buildTodoRows(m_todoEntities, m_todoItems);
-    syncModel(m_todoModel, m_todoRows, m_todoRows.size() == before);
+    rebuildTodoRows();
     setTodoStatus(QLatin1String("ok"));
     emit todoListsChanged();
 }

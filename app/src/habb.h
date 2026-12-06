@@ -10,6 +10,14 @@
 
 #include <bb/cascades/ArrayDataModel>
 
+namespace bb {
+namespace cascades {
+class TabbedPane;
+class Tab;
+class Page;
+}
+}
+
 #include "dashboard.h"
 #include "haws.h"
 
@@ -33,6 +41,10 @@ class HaClient : public QObject
     // startup and refreshed from the server by reloadLayout()
     Q_PROPERTY(QVariantList dashboards READ dashboards NOTIFY dashboardsChanged)
     Q_PROPERTY(int dashboardIndex READ dashboardIndex NOTIFY dashboardChanged)
+    Q_PROPERTY(QString dashboardTitle READ dashboardTitle NOTIFY dashboardChanged)
+    // selected to-do list (the left menu opens one list per tab)
+    Q_PROPERTY(QString currentTodoListId READ currentTodoListId NOTIFY todoSelectionChanged)
+    Q_PROPERTY(QString todoListTitle READ todoListTitle NOTIFY todoSelectionChanged)
     // [{entity_id, title}] for the add-item sheet
     Q_PROPERTY(QVariantList todoLists READ todoLists NOTIFY todoListsChanged)
     // login flow
@@ -49,7 +61,10 @@ public:
     QString todoStatus() const;
     QVariantList dashboards() const;
     int dashboardIndex() const;
+    QString dashboardTitle() const;
     QVariantList todoLists() const;
+    QString currentTodoListId() const { return m_selectedTodoList; }
+    QString todoListTitle() const;
     bool loggedIn() const { return m_loggedIn; }
     QString loginError() const { return m_loginError; }
     QString loginUrl() const { return m_lastUrl; } // prefill for the login form
@@ -63,6 +78,8 @@ public:
     Q_INVOKABLE void login(const QString &url, const QString &token);
     Q_INVOKABLE void logout();
     Q_INVOKABLE void selectDashboard(int index);
+    // switch the To-do tab to a single list (left menu)
+    Q_INVOKABLE void selectTodoList(const QString &entityId);
     // fetch the lovelace layout over the websocket and cache it
     Q_INVOKABLE void reloadLayout();
 
@@ -85,6 +102,7 @@ signals:
     void dashboardChanged();
     void dashboardsChanged();
     void todoListsChanged();
+    void todoSelectionChanged();
     void loggedInChanged();
     void loginErrorChanged();
 
@@ -100,6 +118,7 @@ private slots:
     void onWsMessage(const QString &json);
     void onWsFailed(const QString &error);
     void sslIgnore(QNetworkReply *reply);
+    void rebuildTabs();        // left menu: dashboard + to-do list tabs
 
 private:
     bool loadCreds(QString *url, QString *token, QString *error);
@@ -122,7 +141,9 @@ private:
     void afterTodoMutation();
     void applyCardState(const QString &entityId, const QString &state);
     void applyTodoDone(const QString &entityId, const QString &uid, bool done);
+    void rebuildTodoRows(); // rows of the selected list only
     void updateLoginSheet(); // open when logged out, close when logged in
+    bb::cascades::Page *makePage(const char *asset); // page from a QML asset
 
     QNetworkAccessManager m_nam;
     bb::cascades::ArrayDataModel *m_model;
@@ -160,6 +181,12 @@ private:
 
     // root QML object, set by attachRoot(); used to open/close the login sheet
     QObject *m_root;
+    // the root pane; C++ builds the left menu tabs (dashboards + to-do lists)
+    bb::cascades::TabbedPane *m_pane;
+    QString m_selectedTodoList;
+    QString m_tabsSignature; // rebuild the tabs only when the menu changes
+    class QSignalMapper *m_dashTabMapper;
+    class QSignalMapper *m_todoTabMapper;
 
     bool m_loggedIn;
     QString m_loginError;
