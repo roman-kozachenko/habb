@@ -279,10 +279,16 @@ Page {
                         }
                     }
                 ]
-                Container {
-                    topPadding: 20
-                    leftPadding: 20
-                    rightPadding: 20
+                // ScrollView: with the DateTimePicker expanded the content
+                // is taller than the sheet and was cut off at the bottom
+                ScrollView {
+                    horizontalAlignment: HorizontalAlignment.Fill
+                    Container {
+                        horizontalAlignment: HorizontalAlignment.Fill
+                        topPadding: 20
+                        leftPadding: 20
+                        rightPadding: 20
+                        bottomPadding: 20
                     Label {
                         text: itemSheet.targetItem
                               ? "rename item" : "to: " + ha.todoListTitle
@@ -345,7 +351,8 @@ Page {
                             }
                         }
                     }
-                }
+                    } // ScrollView content
+                } // ScrollView
             }
         },
         Sheet {
