@@ -414,6 +414,29 @@ void test_icon_assets()
     }
 }
 
+static void test_dashboard_entry()
+{
+    QVariantMap meta;
+    meta["title"] = QString::fromUtf8("Nissan");
+    meta["path"] = QString::fromUtf8("nissan");
+    meta["icon"] = QString::fromUtf8("mdi:car-electric");
+    QVariantList views;
+    QVariantMap view;
+    view["title"] = QString::fromUtf8("Home");
+    views.append(QVariant(view));
+    QVariantMap entry = Dash::dashboardEntry(meta, views);
+    check("entry keeps title", entry.value("title").toString() == "Nissan");
+    check("entry keeps path", entry.value("path").toString() == "nissan");
+    check("entry keeps icon", entry.value("icon").toString() == "mdi:car-electric");
+    check("entry keeps views", entry.value("views").toList().size() == 1);
+
+    // dashboards/list may omit the icon entirely: must not invent one
+    QVariantMap noIcon;
+    noIcon["title"] = QString::fromUtf8("Docker");
+    entry = Dash::dashboardEntry(noIcon, views);
+    check("missing icon stays empty", entry.value("icon").toString().isEmpty());
+}
+
 int main()
 {
     test_buildRows();
@@ -423,6 +446,7 @@ int main()
     test_normalizeBaseUrl();
     test_flattenView();
     test_icon_assets();
+    test_dashboard_entry();
     test_ws_framing();
     std::printf("\n%s\n", g_failed ? "TESTS FAILED" : "all tests passed");
     return g_failed ? 1 : 0;

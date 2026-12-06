@@ -69,6 +69,11 @@ QString normalizeBaseUrl(const QString &url);
 // - empty sections (no title and no entities) are dropped.
 QVariantList flattenView(const QVariantMap &view);
 
+// one dashboard entry for the layout cache: title + path + icon from the
+// dashboards/list meta, plus the flattened views. Regression: the icon used
+// to be dropped here, so the tab drawer lost the per-dashboard icons.
+QVariantMap dashboardEntry(const QVariantMap &meta, const QVariantList &outViews);
+
 // entities of one card -> [(entity_id, name)]; stacks/grid unwrap recursively
 QList<QPair<QString, QString> > cardEntities(const QVariantMap &card);
 

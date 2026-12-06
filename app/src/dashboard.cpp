@@ -276,6 +276,16 @@ static void pushSection(QVariantList *sections, const QString &title,
     sections->append(QVariant(sec));
 }
 
+QVariantMap dashboardEntry(const QVariantMap &meta, const QVariantList &outViews)
+{
+    QVariantMap outDash;
+    outDash[QLatin1String("title")] = meta.value(QLatin1String("title"));
+    outDash[QLatin1String("path")] = meta.value(QLatin1String("path"));
+    outDash[QLatin1String("icon")] = meta.value(QLatin1String("icon"));
+    outDash[QLatin1String("views")] = QVariant(outViews);
+    return outDash;
+}
+
 QVariantList flattenView(const QVariantMap &view)
 {
     QVariantList sections;

@@ -543,11 +543,7 @@ void HaClient::finishLayoutFetch()
         }
         if (outViews.isEmpty())
             continue; // panel-type dashboard (e.g. map): nothing to render
-        QVariantMap outDash;
-        outDash[QLatin1String("title")] = meta.value(QLatin1String("title"));
-        outDash[QLatin1String("path")] = meta.value(QLatin1String("path"));
-        outDash[QLatin1String("views")] = outViews;
-        out.append(QVariant(outDash));
+        out.append(QVariant(Dash::dashboardEntry(meta, outViews)));
     }
     if (out.isEmpty()) {
         setStatus(QLatin1String("no renderable dashboards found"));
