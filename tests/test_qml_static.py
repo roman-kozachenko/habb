@@ -124,6 +124,16 @@ def main():
                     errors.append("%s:%d: %s\n    found: %s"
                                   % (os.path.relpath(path, ASSETS), lineno,
                                      hint, stripped))
+            # Cascades on BB10 10.3.1 does not render SVG assets (confirmed
+            # on device: SVG Tab icons and bulb ImageViews stay blank). All
+            # image references must point to PNG.
+            if ".svg" in line:
+                errors.append("%s:%d: SVG image reference (does not render on BB10)\n    found: %s"
+                              % (os.path.relpath(path, ASSETS), lineno, stripped))
+            for png in re.findall(r"asset:///images/([\w\-]+\.png)", line):
+                if not os.path.isfile(os.path.join(ASSETS, "images", png)):
+                    errors.append("%s:%d: PNG asset missing: %s"
+                                  % (os.path.relpath(path, ASSETS), lineno, png))
     if errors:
         print("FAIL: QtQuick-only constructs found in Cascades QML:")
         for e in errors:

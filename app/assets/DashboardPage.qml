@@ -114,8 +114,8 @@ Page {
                                                 ImageView {
                                                     visible: ListItemData.a ? ListItemData.a.domain == "light" : false
                                                     imageSource: ListItemData.a && ListItemData.a.state == "on"
-                                                                 ? "asset:///images/bulb-on.svg"
-                                                                 : "asset:///images/bulb-off.svg"
+                                                                 ? "asset:///images/bulb-on.png"
+                                                                 : "asset:///images/bulb-off.png"
                                                     preferredWidth: 34
                                                     preferredHeight: 34
                                                     verticalAlignment: VerticalAlignment.Center
@@ -198,8 +198,8 @@ Page {
                                                 ImageView {
                                                     visible: ListItemData.b ? ListItemData.b.domain == "light" : false
                                                     imageSource: ListItemData.b && ListItemData.b.state == "on"
-                                                                 ? "asset:///images/bulb-on.svg"
-                                                                 : "asset:///images/bulb-off.svg"
+                                                                 ? "asset:///images/bulb-on.png"
+                                                                 : "asset:///images/bulb-off.png"
                                                     preferredWidth: 34
                                                     preferredHeight: 34
                                                     verticalAlignment: VerticalAlignment.Center
