@@ -38,6 +38,19 @@ Page {
                                     property variant itemFieldRef: itemField
                                     property variant itemDescRef: itemDescField
                                     property variant itemDueRef: itemDueField
+                                    // open the edit dialog pre-filled (tap on
+                                    // the name and long-press both use it)
+                                    function openEditor(summary, description, due,
+                                                        entityId, uid) {
+                                        itemSheetRef.targetItem = {
+                                            "entity_id": entityId,
+                                            "uid": uid
+                                        };
+                                        itemFieldRef.text = summary ? summary : "";
+                                        itemDescRef.text = description ? description : "";
+                                        itemDueRef.text = due ? due : "";
+                                        itemSheetRef.open();
+                                    }
                                     visible: ListItemData.ItemType == "todoitem"
                                     preferredWidth: Infinity
                                     leftPadding: 10
@@ -50,7 +63,9 @@ Page {
                                             orientation: LayoutOrientation.LeftToRight
                                         }
                                     Container {
-                                        // check square: tap toggles done
+                                        // check square (tap toggles done; the
+                                        // row-level TapHandler branches on the
+                                        // tap coordinate)
                                         preferredWidth: 46
                                         preferredHeight: 46
                                         topMargin: 4
@@ -63,15 +78,6 @@ Page {
                                             textStyle.fontWeight: FontWeight.Bold
                                             textStyle.color: Color.White
                                         }
-                                        gestureHandlers: [
-                                            TapHandler {
-                                                onTapped: {
-                                                    todoItem.client.todoToggle(ListItemData.entity_id,
-                                                                  ListItemData.uid,
-                                                                  !ListItemData.done);
-                                                }
-                                            }
-                                        ]
                                     }
                                     Container {
                                         // the name (tap opens edit) + description
@@ -91,44 +97,6 @@ Page {
                                             textStyle.base: SystemDefaults.TextStyles.SmallText
                                             textStyle.color: Color.Gray
                                         }
-                                        // tap or long-press opens the edit dialog
-                                        // (pre-filled). NB: the runtime's
-                                        // LongPressHandler has only the
-                                        // longPressed signal (checked in
-                                        // longpresshandler.h); there is no
-                                        // longPressStarted
-                                        gestureHandlers: [
-                                            TapHandler {
-                                                onTapped: {
-                                                    todoItem.itemSheetRef.targetItem = {
-                                                        "entity_id": ListItemData.entity_id,
-                                                        "uid": ListItemData.uid
-                                                    };
-                                                    todoItem.itemFieldRef.text = ListItemData.summary
-                                                                     ? ListItemData.summary : "";
-                                                    todoItem.itemDescRef.text = ListItemData.description
-                                                                     ? ListItemData.description : "";
-                                                    todoItem.itemDueRef.text = ListItemData.due
-                                                                     ? ListItemData.due : "";
-                                                    todoItem.itemSheetRef.open();
-                                                }
-                                            },
-                                            LongPressHandler {
-                                                onLongPressed: {
-                                                    todoItem.itemSheetRef.targetItem = {
-                                                        "entity_id": ListItemData.entity_id,
-                                                        "uid": ListItemData.uid
-                                                    };
-                                                    todoItem.itemFieldRef.text = ListItemData.summary
-                                                                     ? ListItemData.summary : "";
-                                                    todoItem.itemDescRef.text = ListItemData.description
-                                                                     ? ListItemData.description : "";
-                                                    todoItem.itemDueRef.text = ListItemData.due
-                                                                     ? ListItemData.due : "";
-                                                    todoItem.itemSheetRef.open();
-                                                }
-                                            }
-                                        ]
                                     }
                                     Label {
                                         // optional due date, right
@@ -137,6 +105,47 @@ Page {
                                         textStyle.base: SystemDefaults.TextStyles.SmallText
                                         textStyle.color: Color.Gray
                                     }
+
+                                    // NB: gesture handlers inside a
+                                    // ListItemComponent only fire when attached
+                                    // to the row container itself (confirmed on
+                                    // device: handlers on child containers do
+                                    // not receive taps). One TapHandler serves
+                                    // both zones: left of ~66px is the check
+                                    // square (toggle done), the rest opens the
+                                    // edit dialog. NB: the runtime's
+                                    // LongPressHandler has only the
+                                    // longPressed signal (checked in
+                                    // longpresshandler.h).
+                                    gestureHandlers: [
+                                        TapHandler {
+                                            onTapped: {
+                                                if (event.x <= 66) {
+                                                    todoItem.client.todoToggle(
+                                                                ListItemData.entity_id,
+                                                                ListItemData.uid,
+                                                                !ListItemData.done);
+                                                } else {
+                                                    todoItem.openEditor(
+                                                                ListItemData.summary,
+                                                                ListItemData.description,
+                                                                ListItemData.due,
+                                                                ListItemData.entity_id,
+                                                                ListItemData.uid);
+                                                }
+                                            }
+                                        },
+                                        LongPressHandler {
+                                            onLongPressed: {
+                                                todoItem.openEditor(
+                                                            ListItemData.summary,
+                                                            ListItemData.description,
+                                                            ListItemData.due,
+                                                            ListItemData.entity_id,
+                                                            ListItemData.uid);
+                                            }
+                                        }
+                                    ]
                                     }
                                     Container {
                                         // hairline separator, like the Clock lists

@@ -102,6 +102,25 @@ Page {
                                         preferredHeight: 56
                                         verticalAlignment: VerticalAlignment.Center
                                     }
+
+                                    // NB: gesture handlers inside a
+                                    // ListItemComponent only fire when attached
+                                    // to the row container itself (confirmed on
+                                    // device); tap anywhere on the row flips a
+                                    // toggleable entity.
+                                    gestureHandlers: [
+                                        TapHandler {
+                                            onTapped: {
+                                                if (!ListItemData.e
+                                                        || !ListItemData.e.toggleable)
+                                                    return;
+                                                entityRow.client.toggleCard(
+                                                            ListItemData.e.entity_id,
+                                                            ListItemData.e.domain,
+                                                            ListItemData.e.state != "on");
+                                            }
+                                        }
+                                    ]
                                 }
 
                                 // hairline separator, like the Clock lists
