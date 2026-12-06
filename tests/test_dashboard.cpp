@@ -695,6 +695,203 @@ static void test_empty_sections()
           && lastHeaderTitle == "Energy");
 }
 
+static void test_brightness()
+{
+    std::printf("== supportsBrightness / brightnessPercent (5.2) ==\n");
+
+    QVariantMap attrs;
+    attrs["brightness"] = 128;
+    QVariantMap card;
+    card["domain"] = "light";
+    card["state"] = "on";
+    card["attributes"] = QVariant(attrs);
+    check("brightness attr -> supported", Dash::supportsBrightness(card));
+    check("128/255 -> 50 %", Dash::brightnessPercent(card) == 50);
+
+    // off light: no brightness attribute, but the feature bit announces it
+    QVariantMap attrs2;
+    attrs2["supported_features"] = 1;
+    QVariantMap card2;
+    card2["domain"] = "light";
+    card2["state"] = "off";
+    card2["attributes"] = QVariant(attrs2);
+    check("supported_features bit 1 -> supported", Dash::supportsBrightness(card2));
+    check("no brightness attr -> -1", Dash::brightnessPercent(card2) == -1);
+
+    // switch: never brightness-capable
+    QVariantMap card3;
+    card3["domain"] = "switch";
+    card3["state"] = "on";
+    card3["attributes"] = QVariant(attrs); // even with brightness present
+    check("switch not brightness-capable", !Dash::supportsBrightness(card3));
+
+    // full scale clamps
+    QVariantMap attrs4;
+    attrs4["brightness"] = 255;
+    QVariantMap card4;
+    card4["domain"] = "light";
+    card4["state"] = "on";
+    card4["attributes"] = QVariant(attrs4);
+    check("255/255 -> 100 %", Dash::brightnessPercent(card4) == 100);
+
+    // no attributes at all
+    QVariantMap card5;
+    card5["domain"] = "light";
+    check("no attributes -> not supported, -1",
+          !Dash::supportsBrightness(card5) && Dash::brightnessPercent(card5) == -1);
+}
+
+static void test_format_state()
+{
+    std::printf("== formatState (U4) ==\n");
+
+    // numeric with unit: rounding + thousand grouping
+    QVariantMap card;
+    card["domain"] = "sensor";
+    card["state"] = "4.60433944782033";
+    card["unit"] = "km";
+    check("long float rounds to 2 decimals", Dash::formatState(card) == "4.6 km");
+
+    QVariantMap card2;
+    card2["domain"] = "sensor";
+    card2["state"] = "63121";
+    card2["unit"] = "km";
+    check("thousand grouping", Dash::formatState(card2) == "63 121 km");
+
+    QVariantMap card3;
+    card3["domain"] = "sensor";
+    card3["state"] = "2.25";
+    card3["unit"] = QString::fromUtf8("°C");
+    check("two decimals kept", Dash::formatState(card3)
+          == QString::fromUtf8("2.25 °C"));
+
+    // weather: condition + temperature attribute
+    QVariantMap wattrs;
+    wattrs["temperature"] = 2.3999999;
+    wattrs["temperature_unit"] = QString::fromUtf8("°C");
+    QVariantMap weather;
+    weather["domain"] = "weather";
+    weather["state"] = "cloudy";
+    weather["attributes"] = QVariant(wattrs);
+    check("weather condition · temp", Dash::formatState(weather)
+          == QString::fromUtf8("Cloudy · 2.4 °C"));
+
+    // binary_sensor by device_class
+    QVariantMap battrs;
+    battrs["device_class"] = "plug";
+    QVariantMap plug;
+    plug["domain"] = "binary_sensor";
+    plug["state"] = "off";
+    plug["attributes"] = QVariant(battrs);
+    check("plug off -> Unplugged", Dash::formatState(plug) == "Unplugged");
+    plug["state"] = "on";
+    check("plug on -> Plugged in", Dash::formatState(plug) == "Plugged in");
+
+    QVariantMap dattrs;
+    dattrs["device_class"] = "door";
+    QVariantMap door;
+    door["domain"] = "binary_sensor";
+    door["state"] = "on";
+    door["attributes"] = QVariant(dattrs);
+    check("door on -> Open", Dash::formatState(door) == "Open");
+
+    QVariantMap motion;
+    motion["domain"] = "binary_sensor";
+    motion["state"] = "off";
+    motion["attributes"] = QVariant(dattrs); // wrong class on purpose? no:
+    motion["attributes"] = QVariant(QVariantMap());
+    check("binary_sensor without class -> On/Off",
+          Dash::formatState(motion) == "Off");
+
+    // person
+    QVariantMap person;
+    person["domain"] = "person";
+    person["state"] = "not_home";
+    check("person not_home -> Away", Dash::formatState(person) == "Away");
+
+    // light on with brightness -> "On · 49 %"
+    QVariantMap lcard;
+    lcard["domain"] = "light";
+    lcard["state"] = "on";
+    QVariantMap lattrs;
+    lattrs["brightness"] = 125;
+    lcard["attributes"] = QVariant(lattrs);
+    check("light on · brightness", Dash::formatState(lcard) == "On · 49 %");
+
+    // plain on/off toggleables
+    QVariantMap sw;
+    sw["domain"] = "switch";
+    sw["state"] = "off";
+    check("switch off -> Off", Dash::formatState(sw) == "Off");
+
+    // unavailable
+    QVariantMap un;
+    un["domain"] = "sensor";
+    un["state"] = "unavailable";
+    check("unavailable capitalized", Dash::formatState(un) == "Unavailable");
+}
+
+static void test_icon_assets_domain()
+{
+    std::printf("== iconAssetForDomain (U1) ==\n");
+    check("light -> lightbulb", Dash::iconAssetForDomain("light", "")
+          .endsWith("lightbulb.png"));
+    check("switch -> socket", Dash::iconAssetForDomain("switch", "")
+          .endsWith("power-socket-eu.png"));
+    check("sensor temperature -> thermometer",
+          Dash::iconAssetForDomain("sensor", "temperature")
+          .endsWith("thermometer.png"));
+    check("sensor generic -> gauge", Dash::iconAssetForDomain("sensor", "")
+          .endsWith("gauge.png"));
+    check("binary_sensor door -> door-open",
+          Dash::iconAssetForDomain("binary_sensor", "door")
+          .endsWith("door-open.png"));
+    check("binary_sensor generic -> eye",
+          Dash::iconAssetForDomain("binary_sensor", "")
+          .endsWith("eye.png"));
+    check("unknown domain -> empty (glyph fallback)",
+          Dash::iconAssetForDomain("vacuum", "").isEmpty());
+
+    // every referenced asset must exist and be a real PNG
+    const char *domains[] = { "light", "switch", "fan", "climate", "weather",
+                              "person", "camera", "media_player",
+                              "input_boolean", "todo", "sensor", "binary_sensor" };
+    for (int i = 0; i < 12; ++i) {
+        const QString asset = Dash::iconAssetForDomain(domains[i], "");
+        if (asset.isEmpty())
+            continue;
+        const QString path = QString("app/assets/images") + asset.mid(
+                QString("asset:///images").length());
+        std::ifstream f(path.toUtf8().constData(), std::ios::binary);
+        char magic[4] = { 0, 0, 0, 0 };
+        f.read(magic, 4);
+        const bool png = static_cast<unsigned char>(magic[0]) == 0x89
+                && magic[1] == 'P' && magic[2] == 'N' && magic[3] == 'G';
+        check(QString("asset exists + PNG magic: %1").arg(domains[i]).toUtf8().constData(), f.good() && png);
+    }
+}
+
+static void test_wanted_entities()
+{
+    std::printf("== wantedEntities (C9) ==\n");
+    QVariantMap e1; e1["entity_id"] = "light.a";
+    QVariantMap e2; e2["entity_id"] = "sensor.b";
+    QVariantMap sec; sec["entities"] = QVariantList() << QVariant(e1) << QVariant(e2);
+    QVariantMap view; view["sections"] = QVariantList() << QVariant(sec);
+    QVariantMap dash; dash["views"] = QVariantList() << QVariant(view);
+    QVariantMap emptyView; // dashboard with an empty view too
+    QVariantMap dash2; dash2["views"] = QVariantList() << QVariant(emptyView);
+    QVariantList dashboards;
+    dashboards.append(QVariant(dash));
+    dashboards.append(QVariant(dash2));
+
+    const QSet<QString> wanted = Dash::wantedEntities(dashboards);
+    check("both entities wanted", wanted.size() == 2
+          && wanted.contains("light.a") && wanted.contains("sensor.b"));
+
+    check("empty layout -> empty set", Dash::wantedEntities(QVariantList()).isEmpty());
+}
+
 int main()
 {
     test_buildRows();
@@ -710,6 +907,10 @@ int main()
     test_json_body();
     test_ordered_configs();
     test_empty_sections();
+    test_brightness();
+    test_format_state();
+    test_icon_assets_domain();
+    test_wanted_entities();
     test_ws_framing();
     std::printf("\n%s\n", g_failed ? "TESTS FAILED" : "all tests passed");
     return g_failed ? 1 : 0;

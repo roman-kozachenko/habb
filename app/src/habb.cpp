@@ -97,7 +97,6 @@ HaClient::HaClient(QObject *parent)
     : QObject(parent)
     , m_model(new ArrayDataModel(this))
     , m_todoModel(new ArrayDataModel(this))
-    , m_probeModel(new ArrayDataModel(this))
     , m_dashboardIndex(0)
     , m_pendingTodoLists(0)
     , m_todoLoadedOnce(false)
@@ -113,10 +112,18 @@ HaClient::HaClient(QObject *parent)
     , m_pane(0)
     , m_dashTabMapper(0)
     , m_todoTabMapper(0)
+    , m_lightBrightness(-1)
+    , m_pendingLightPct(-1)
+    , m_lightDebounce(0)
 {
     qsrand(static_cast<uint>(QDateTime::currentMSecsSinceEpoch() & 0x7fffffff));
     connect(this, SIGNAL(dashboardsChanged()), this, SLOT(rebuildTabs()));
     connect(this, SIGNAL(todoListsChanged()), this, SLOT(rebuildTabs()));
+    // 5.2: slider drags spam setLightBrightness; one command per pause
+    m_lightDebounce = new QTimer(this);
+    m_lightDebounce->setSingleShot(true);
+    m_lightDebounce->setInterval(400);
+    connect(m_lightDebounce, SIGNAL(timeout()), this, SLOT(sendLightCommand()));
 }
 
 ArrayDataModel *HaClient::model() { return m_model; }
@@ -317,84 +324,6 @@ void HaClient::attachRoot(QObject *root)
     updateLoginSheet();
 }
 
-// --- step 0 probe (temporary): controls check page ---------------------------
-
-// Load one probe section asset; on failure append a visible FAILED label.
-static void probeAddSection(Container *sections, const char *name)
-{
-    const QString asset = QString::fromLatin1("asset:///probe_%1.qml").arg(name);
-    QmlDocument *qml = QmlDocument::create(asset.toUtf8().constData()).parent(sections);
-    if (!qml || qml->hasErrors()) {
-        qDebug() << "habb: probe section" << name << "FAILED (qml errors)";
-        Label *fail = Label::create().text(QString::fromLatin1("%1: FAILED (see log)")
-                                           .arg(name));
-        sections->add(fail);
-        return;
-    }
-    Container *section = qml->createRootObject<Container>();
-    if (!section) {
-        qDebug() << "habb: probe section" << name << "FAILED (root type)";
-        Label *fail = Label::create().text(QString::fromLatin1("%1: FAILED (root)")
-                                           .arg(name));
-        sections->add(fail);
-        return;
-    }
-    sections->add(section);
-    qDebug() << "habb: probe section" << name << "ok";
-}
-
-// The probe tab: a NavigationPane (built in C++) whose first page carries one
-// section per probed control.
-NavigationPane *HaClient::makeProbePane()
-{
-    QmlDocument *qml = QmlDocument::create("asset:///probe.qml").parent(this);
-    if (!qml || qml->hasErrors()) {
-        qDebug() << "habb: probe.qml FAILED";
-        return 0;
-    }
-    NavigationPane *pane = qml->createRootObject<NavigationPane>();
-    if (!pane) {
-        qDebug() << "habb: probe: createRootObject<NavigationPane> FAILED";
-        return 0;
-    }
-    Container *sections = pane->findChild<Container *>("probeSections");
-    if (!sections) {
-        qDebug() << "habb: probe: probeSections container not found";
-        return pane;
-    }
-    static const char *names[] = { "toggle", "slider", "dropdown",
-                                   "datetime", "toast", "activity" };
-    for (int i = 0; i < (int)(sizeof(names) / sizeof(names[0])); ++i)
-        probeAddSection(sections, names[i]);
-    return pane;
-}
-
-void HaClient::probePush()
-{
-    NavigationPane *pane = qobject_cast<NavigationPane *>(m_probePane.data());
-    if (!pane) {
-        qDebug() << "habb: probePush: no pane";
-        return;
-    }
-    QmlDocument *qml = QmlDocument::create("asset:///probe_pushed.qml").parent(this);
-    if (!qml || qml->hasErrors()) {
-        qDebug() << "habb: probe_pushed.qml FAILED";
-        return;
-    }
-    Page *page = qml->createRootObject<Page>();
-    if (!page) {
-        qDebug() << "habb: probePush: createRootObject failed";
-        return;
-    }
-    pane->push(page);
-    qDebug() << "habb: probePush: page pushed";
-}
-
-void HaClient::probeLog(const QString &msg)
-{
-    qDebug() << "habb: probe:" << msg;
-}
-
 // One page instance per tab; every page binds to the same HaClient models.
 bb::cascades::Page *HaClient::makePage(const char *asset)
 {
@@ -442,13 +371,17 @@ void HaClient::rebuildTabs()
         Page *page = makePage("asset:///DashboardPage.qml");
         if (!page)
             continue;
+        // 5.2: the tab content is a NavigationPane so a light card can push
+        // its brightness page (probed in step 0)
+        NavigationPane *nav = NavigationPane::create();
+        nav->push(page);
         Tab *tab = Tab::create();
         tab->setTitle(d.value(QLatin1String("title")).toString());
         tab->setImageSource(QUrl(Dash::iconAssetForMdi(
                 d.value(QLatin1String("icon")).toString())));
-        tab->setContent(page);
-        if (!page->parent())
-            page->setParent(tab);
+        tab->setContent(nav);
+        if (!nav->parent())
+            nav->setParent(tab);
         connect(tab, SIGNAL(triggered()), m_dashTabMapper, SLOT(map()));
         m_dashTabMapper->setMapping(tab, i);
         m_pane->add(tab);
@@ -477,31 +410,6 @@ void HaClient::rebuildTabs()
 
     if (m_pane->count() > 0)
         m_pane->setActiveTab(m_pane->at(0));
-    appendProbeTab(); // step 0 probe (temporary)
-}
-
-// The step 0 probe tab (temporary) is appended on every rebuild so it is
-// always reachable from the drawer.
-void HaClient::appendProbeTab()
-{
-    if (m_probeModel->isEmpty()) {
-        QVariantMap r1;
-        r1[QLatin1String("title")] = QLatin1String("row one");
-        QVariantMap r2;
-        r2[QLatin1String("title")] = QLatin1String("row two");
-        m_probeModel->append(QVariantList() << r1 << r2);
-    }
-    NavigationPane *probe = makeProbePane();
-    if (!probe)
-        return;
-    m_probePane = probe;
-    Tab *tab = Tab::create();
-    tab->setTitle(QLatin1String("Probe"));
-    tab->setImageSource(QUrl("asset:///images/plus.png"));
-    tab->setContent(probe);
-    if (!probe->parent())
-        probe->setParent(tab);
-    m_pane->add(tab);
 }
 
 void HaClient::updateLoginSheet()
@@ -606,6 +514,7 @@ void HaClient::logout()
     m_wsPending = 0;
     m_layoutFetching = false;
     m_layoutStale = true;
+    m_wanted.clear();
     m_tabsSignature.clear();
     QFile::remove(QDir::homePath() + QLatin1String("/dashboards-cache.json"));
     emit dashboardsChanged(); // rebuildTabs() drops the stale tabs
@@ -631,6 +540,7 @@ bool HaClient::loadDashboardLayout(bool *stale)
         if (!jda.hasError() && root.contains(QLatin1String("dashboards"))) {
             const qint64 at = root.value(QLatin1String("fetched_at")).toLongLong();
             m_dashboards = root;
+            applyWanted();
             m_layoutStale = (at <= 0)
                     || (QDateTime::currentMSecsSinceEpoch() - at) > LayoutCacheTtlMs;
             *stale = m_layoutStale;
@@ -644,6 +554,7 @@ bool HaClient::loadDashboardLayout(bool *stale)
         const QVariantMap root = jda.load(&bundled).toMap();
         if (!jda.hasError() && root.contains(QLatin1String("dashboards"))) {
             m_dashboards = root;
+            applyWanted();
             return true;
         }
     }
@@ -663,12 +574,21 @@ void HaClient::saveLayoutCache()
     }
 }
 
+// C9: entity ids of visible dashboards — the only ones whose full attributes
+// are kept in m_states (970 entities of attributes would bloat the cache).
+void HaClient::applyWanted()
+{
+    m_wanted = Dash::wantedEntities(
+            m_dashboards.toMap().value(QLatin1String("dashboards")).toList());
+}
+
 // Replace the layout, rebuild the visible rows, remember to the cache.
 void HaClient::applyDashboards(const QVariantList &dashboards)
 {
     QVariantMap root;
     root[QLatin1String("dashboards")] = dashboards;
     m_dashboards = root;
+    applyWanted();
     emit dashboardsChanged();
     rebuildDashboardRows();
     m_rows = Dash::buildRows(m_sections, m_states);
@@ -997,6 +917,9 @@ void HaClient::onStatesReply()
         row[QLatin1String("state")] = entity.value(QLatin1String("state")).toString();
         row[QLatin1String("name")] = attributes.value(QLatin1String("friendly_name")).toString();
         row[QLatin1String("unit")] = attributes.value(QLatin1String("unit_of_measurement")).toString();
+        // C9: full attributes only for entities on visible dashboards
+        row[QLatin1String("attributes")] = m_wanted.contains(entityId)
+                ? QVariant(attributes) : QVariant(QVariantMap());
         m_states.insert(entityId, row);
 
         if (entityId.startsWith(QLatin1String("todo."))) {
@@ -1079,6 +1002,86 @@ void HaClient::onServiceReply()
     // HA applies the command asynchronously: refetch all states shortly after
     // (also reverts the optimistic state flip when the service failed).
     QTimer::singleShot(TodoRefreshDelayMs, this, SLOT(refresh()));
+}
+
+// 5.2: push the brightness page for a light. The page is rebuilt per open so
+// its slider always starts from a fresh binding to ha.lightBrightness.
+void HaClient::openLightDetail(const QVariantMap &card)
+{
+    if (!card.value(QLatin1String("entity_id")).toString().startsWith(
+                QLatin1String("light.")))
+        return;
+    m_lightCard = card;
+    emit lightCardChanged();
+    const int pct = Dash::brightnessPercent(card);
+    m_lightBrightness = pct >= 0 ? pct
+            : (card.value(QLatin1String("state")).toString() == QLatin1String("on")
+               ? 100 : 0);
+    emit lightBrightnessChanged();
+
+    Tab *tab = m_pane ? m_pane->activeTab() : 0;
+    NavigationPane *nav = tab ? qobject_cast<NavigationPane *>(tab->content()) : 0;
+    if (!nav) {
+        qDebug() << "habb: openLightDetail: no NavigationPane on the active tab";
+        return;
+    }
+    if (m_lightPage) { // previous page still on the stack: drop and replace
+        nav->pop();
+        m_lightPage->deleteLater();
+        m_lightPage = 0;
+    }
+    m_lightPage = makePage("asset:///light_detail.qml");
+    if (!m_lightPage)
+        return;
+    nav->push(m_lightPage);
+}
+
+// Slider drags call this continuously; the debounce sends one command per
+// pause. Optimistic: local state/attributes update immediately, refresh
+// confirms.
+void HaClient::setLightBrightness(int pct)
+{
+    if (m_lightCard.isEmpty() || pct == m_lightBrightness)
+        return;
+    m_lightBrightness = pct;
+    emit lightBrightnessChanged();
+    m_pendingLightPct = pct;
+    m_lightDebounce->start();
+}
+
+void HaClient::sendLightCommand()
+{
+    if (m_lightCard.isEmpty() || m_pendingLightPct < 0)
+        return;
+    const QString entityId = m_lightCard.value(QLatin1String("entity_id")).toString();
+    const int pct = m_pendingLightPct;
+    m_pendingLightPct = -1;
+    qDebug() << "habb: light brightness" << entityId << pct << "%";
+    QVariantMap payload;
+    payload[QLatin1String("entity_id")] = entityId;
+    if (pct <= 0) {
+        callService(QLatin1String("light"), QLatin1String("turn_off"), payload,
+                    SLOT(onServiceReply()));
+    } else {
+        payload[QLatin1String("brightness_pct")] = pct;
+        callService(QLatin1String("light"), QLatin1String("turn_on"), payload,
+                    SLOT(onServiceReply()));
+    }
+    // optimistic local update: state + the brightness attribute the display
+    // line is built from
+    QVariantMap attrs = m_states.value(entityId)
+            .value(QLatin1String("attributes")).toMap();
+    if (pct <= 0) {
+        applyCardState(entityId, "off");
+        attrs.remove(QLatin1String("brightness"));
+    } else {
+        applyCardState(entityId, "on");
+        attrs[QLatin1String("brightness")] =
+                static_cast<int>(pct * 255 / 100.0 + 0.5);
+    }
+    m_states[entityId][QLatin1String("attributes")] = attrs;
+    m_rows = Dash::buildRows(m_sections, m_states);
+    syncModel(m_model, m_rows, true);
 }
 
 // --- to-do ------------------------------------------------------------------

@@ -4,6 +4,7 @@
 #include <QObject>
 #include <QString>
 #include <QList>
+#include <QSet>
 #include <QVariantMap>
 #include <QHash>
 #include <QPointer>
@@ -40,8 +41,6 @@ class HaClient : public QObject
 
     Q_PROPERTY(bb::cascades::ArrayDataModel *model READ model CONSTANT)
     Q_PROPERTY(bb::cascades::ArrayDataModel *todoModel READ todoModel CONSTANT)
-    // step 0 probe: two sample rows for the ToggleButton-in-delegate test
-    Q_PROPERTY(bb::cascades::ArrayDataModel *probeModel READ probeModel CONSTANT)
     Q_PROPERTY(QString status READ status NOTIFY statusChanged)
     // the one-line "log" under the title bar; hidden by the swipe-down menu
     Q_PROPERTY(bool statusBarVisible READ statusBarVisible NOTIFY statusBarVisibleChanged)
@@ -58,6 +57,11 @@ class HaClient : public QObject
     Q_PROPERTY(QString todoListTitle READ todoListTitle NOTIFY todoSelectionChanged)
     // [{entity_id, title}] for the add-item sheet
     Q_PROPERTY(QVariantList todoLists READ todoLists NOTIFY todoListsChanged)
+    // 5.2: the light being edited on the detail page and its brightness
+    // 0..100 (-1 unknown); the page is pushed per open, so the slider never
+    // keeps a stale binding
+    Q_PROPERTY(QVariantMap lightCard READ lightCard NOTIFY lightCardChanged)
+    Q_PROPERTY(int lightBrightness READ lightBrightness NOTIFY lightBrightnessChanged)
     // login flow
     Q_PROPERTY(bool loggedIn READ loggedIn NOTIFY loggedInChanged)
     Q_PROPERTY(QString loginError READ loginError NOTIFY loginErrorChanged)
@@ -68,7 +72,6 @@ public:
 
     bb::cascades::ArrayDataModel *model();
     bb::cascades::ArrayDataModel *todoModel();
-    bb::cascades::ArrayDataModel *probeModel() { return m_probeModel; }
     QString status() const;
     bool statusBarVisible() const { return m_statusBarVisible; }
     QString todoStatus() const;
@@ -79,6 +82,8 @@ public:
     QVariantList todoLists() const;
     QString currentTodoListId() const { return m_selectedTodoList; }
     QString todoListTitle() const;
+    QVariantMap lightCard() const { return m_lightCard; }
+    int lightBrightness() const { return m_lightBrightness; }
     bool loggedIn() const { return m_loggedIn; }
     QString loginError() const { return m_loginError; }
     QString loginUrl() const { return m_lastUrl; } // prefill for the login form
@@ -100,6 +105,11 @@ public:
     Q_SLOT void reloadLayout();
 
     Q_INVOKABLE void toggleCard(const QString &entityId, const QString &domain, bool on);
+    // 5.2: push the brightness page for a light card (tap on the row);
+    // setLightBrightness debounces the slider and sends turn_on{brightness_pct}
+    // / turn_off at 0 %
+    Q_INVOKABLE void openLightDetail(const QVariantMap &card);
+    Q_INVOKABLE void setLightBrightness(int pct);
 
     Q_INVOKABLE void loadTodos();
     Q_INVOKABLE void todoAddItem(const QString &entityId, const QString &summary,
@@ -116,9 +126,6 @@ public:
                                     const QString &summary,
                                     const QString &description,
                                     const QString &due);
-    // --- step 0 probe (temporary): controls check page ---------------------
-    Q_INVOKABLE void probePush();   // push a page onto the probe NavigationPane
-    Q_INVOKABLE void probeLog(const QString &msg); // evidence into slog2
     Q_INVOKABLE void todoDeleteItem(const QString &entityId, const QString &uid);
     // remove every completed item of the selected list
     Q_SLOT void todoDeleteCompleted();
@@ -139,6 +146,8 @@ signals:
     void todoSelectionChanged();
     void loggedInChanged();
     void loginErrorChanged();
+    void lightCardChanged();
+    void lightBrightnessChanged();
 
 private slots:
     void onStatesReply();
@@ -148,13 +157,12 @@ private slots:
     void onFlowCreateReply();
     void onFlowFinishReply();
     void onLoginReply();       // GET /api/ result of login()
+    void sendLightCommand();   // 5.2: debounced brightness command
     void onWsOpened();
     void onWsMessage(const QString &json);
     void onWsFailed(const QString &error);
     void sslIgnore(QNetworkReply *reply);
     void rebuildTabs();        // left menu: dashboard + to-do list tabs
-    void appendProbeTab();     // temporary step-0 controls probe tab
-    bb::cascades::NavigationPane *makeProbePane();
 
 private:
     bool loadCreds(QString *url, QString *token, QString *error);
@@ -185,11 +193,12 @@ private:
     void rebuildTodoRows(); // rows of the selected list only
     void updateLoginSheet(); // open when logged out, close when logged in
     bb::cascades::Page *makePage(const char *asset); // page from a QML asset
+    // C9: entity ids of visible dashboards (m_wanted), from the layout
+    void applyWanted();
 
     QNetworkAccessManager m_nam;
     bb::cascades::ArrayDataModel *m_model;
     bb::cascades::ArrayDataModel *m_todoModel;
-    bb::cascades::ArrayDataModel *m_probeModel; // step 0 probe rows
 
     QString m_url;
     QString m_token;
@@ -236,7 +245,15 @@ private:
     // per-list edit sheets of the to-do tabs (found by objectName when the
     // tab page is built; used by todoOpenEditor)
     QHash<QString, QPointer<QObject> > m_todoSheets;
-    QPointer<QObject> m_probePane;  // step 0 probe tab (temporary)
+
+    // C9: entities whose full attributes are kept in m_states
+    QSet<QString> m_wanted;
+    // 5.2: light detail page state
+    QVariantMap m_lightCard;
+    int m_lightBrightness;
+    int m_pendingLightPct;      // last slider value, sent after the debounce
+    class QTimer *m_lightDebounce;
+    QPointer<bb::cascades::Page> m_lightPage; // rebuilt per open
 
     bool m_loggedIn;
     QString m_loginError;

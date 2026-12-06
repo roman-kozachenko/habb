@@ -142,6 +142,230 @@ QString iconFor(const QString &domain)
     return QString::fromUtf8("\xC2\xB7");                                             // ·
 }
 
+// U1: bundled PNG per domain + device_class (files made by
+// scripts/make-icons.sh). Empty result = fall back to iconFor()'s glyph.
+QString iconAssetForDomain(const QString &domain, const QString &deviceClass)
+{
+    const QString prefix = QLatin1String("asset:///images/mdi/");
+    if (domain == QLatin1String("light"))
+        return prefix + QLatin1String("lightbulb.png");
+    if (domain == QLatin1String("switch"))
+        return prefix + QLatin1String("power-socket-eu.png");
+    if (domain == QLatin1String("fan"))
+        return prefix + QLatin1String("fan.png");
+    if (domain == QLatin1String("climate"))
+        return prefix + QLatin1String("thermostat.png");
+    if (domain == QLatin1String("weather"))
+        return prefix + QLatin1String("weather-partly-cloudy.png");
+    if (domain == QLatin1String("person"))
+        return prefix + QLatin1String("account.png");
+    if (domain == QLatin1String("camera"))
+        return prefix + QLatin1String("cctv.png");
+    if (domain == QLatin1String("media_player"))
+        return prefix + QLatin1String("cast.png");
+    if (domain == QLatin1String("input_boolean"))
+        return prefix + QLatin1String("toggle-switch-outline.png");
+    if (domain == QLatin1String("todo"))
+        return prefix + QLatin1String("format-list-checks.png");
+    if (domain == QLatin1String("sensor")) {
+        if (deviceClass == QLatin1String("temperature"))
+            return prefix + QLatin1String("thermometer.png");
+        if (deviceClass == QLatin1String("humidity"))
+            return prefix + QLatin1String("water-percent.png");
+        if (deviceClass == QLatin1String("battery"))
+            return prefix + QLatin1String("battery.png");
+        if (deviceClass == QLatin1String("power"))
+            return prefix + QLatin1String("flash.png");
+        if (deviceClass == QLatin1String("energy"))
+            return prefix + QLatin1String("lightning-bolt.png");
+        if (deviceClass == QLatin1String("illuminance"))
+            return prefix + QLatin1String("brightness-5.png");
+        return prefix + QLatin1String("gauge.png");
+    }
+    if (domain == QLatin1String("binary_sensor")) {
+        if (deviceClass == QLatin1String("door")
+                || deviceClass == QLatin1String("window")
+                || deviceClass == QLatin1String("opening")
+                || deviceClass == QLatin1String("garage_door"))
+            return prefix + QLatin1String("door-open.png");
+        if (deviceClass == QLatin1String("motion")
+                || deviceClass == QLatin1String("occupancy")
+                || deviceClass == QLatin1String("presence"))
+            return prefix + QLatin1String("motion-sensor.png");
+        if (deviceClass == QLatin1String("moisture"))
+            return prefix + QLatin1String("water.png");
+        if (deviceClass == QLatin1String("plug"))
+            return prefix + QLatin1String("power-plug.png");
+        if (deviceClass == QLatin1String("connectivity"))
+            return prefix + QLatin1String("ethernet.png");
+        if (deviceClass == QLatin1String("smoke"))
+            return prefix + QLatin1String("smoke-detector.png");
+        if (deviceClass == QLatin1String("battery"))
+            return prefix + QLatin1String("battery-alert.png");
+        return prefix + QLatin1String("eye.png");
+    }
+    return QString(); // no PNG for this domain: the row shows the glyph
+}
+
+// U4: number with up to two decimals (integral values without the dot) and
+// space-grouped thousands: 63121 -> "63 121", 4.60433 -> "4.6", 2.25 -> "2.25".
+static QString formatNumber(double v)
+{
+    QString s;
+    const double rounded = qRound64(v);
+    if (qAbs(v - rounded) < 1e-9) {
+        s = QString::number(static_cast<qlonglong>(rounded));
+    } else {
+        s = QString::number(v, 'f', 2);
+        while (s.endsWith(QLatin1Char('0')))
+            s.chop(1);
+        if (s.endsWith(QLatin1Char('.')))
+            s.chop(1);
+    }
+    QString out;
+    const int intEnd = s.indexOf(QLatin1Char('.')) < 0
+            ? s.length() : s.indexOf(QLatin1Char('.'));
+    for (int i = 0; i < s.length(); ++i) {
+        if (i > 0 && i < intEnd && s.at(i) != QLatin1Char('-')
+                && ((intEnd - i) % 3 == 0))
+            out += QLatin1Char(' ');
+        out += s.at(i);
+    }
+    return out;
+}
+
+static QString capitalize(const QString &s)
+{
+    if (s.isEmpty())
+        return s;
+    return s.at(0).toUpper() + s.mid(1);
+}
+
+// U4: human-readable one-line state. English words on purpose: the rest of
+// the UI is English too (HA's own translations for binary_sensor states).
+QString formatState(const QVariantMap &card)
+{
+    const QString domain = card.value(QLatin1String("domain")).toString();
+    const QString state = card.value(QLatin1String("state")).toString();
+    const QString unit = card.value(QLatin1String("unit")).toString();
+    const QVariantMap attrs = card.value(QLatin1String("attributes")).toMap();
+    const QString deviceClass = attrs.value(QLatin1String("device_class")).toString();
+
+    if (state.isEmpty() || state == QLatin1String("unavailable")
+            || state == QLatin1String("unknown"))
+        return capitalize(state);
+
+    if (domain == QLatin1String("weather")) {
+        QString out = capitalize(state);
+        const QVariant temp = attrs.value(QLatin1String("temperature"));
+        if (temp.canConvert<double>()) {
+            out += QString::fromUtf8(" · ") + formatNumber(temp.toDouble());
+            const QString tu = attrs.value(QLatin1String("temperature_unit")).toString();
+            if (!tu.isEmpty())
+                out += QLatin1Char(' ') + tu;
+        }
+        return out;
+    }
+
+    if (domain == QLatin1String("binary_sensor")) {
+        const bool on = (state == QLatin1String("on"));
+        if (deviceClass == QLatin1String("plug"))
+            return on ? QLatin1String("Plugged in") : QLatin1String("Unplugged");
+        if (deviceClass == QLatin1String("door") || deviceClass == QLatin1String("window")
+                || deviceClass == QLatin1String("opening")
+                || deviceClass == QLatin1String("garage_door"))
+            return on ? QLatin1String("Open") : QLatin1String("Closed");
+        if (deviceClass == QLatin1String("battery"))
+            return on ? QLatin1String("Low") : QLatin1String("OK");
+        if (deviceClass == QLatin1String("connectivity"))
+            return on ? QLatin1String("Connected") : QLatin1String("Disconnected");
+        if (deviceClass == QLatin1String("moisture"))
+            return on ? QLatin1String("Wet") : QLatin1String("Dry");
+        if (deviceClass == QLatin1String("motion") || deviceClass == QLatin1String("occupancy")
+                || deviceClass == QLatin1String("presence")
+                || deviceClass == QLatin1String("smoke") || deviceClass == QLatin1String("gas"))
+            return on ? QLatin1String("Detected") : QLatin1String("Clear");
+        return on ? QLatin1String("On") : QLatin1String("Off");
+    }
+
+    if (domain == QLatin1String("person")) {
+        if (state == QLatin1String("home"))
+            return QLatin1String("Home");
+        if (state == QLatin1String("not_home"))
+            return QLatin1String("Away");
+        return capitalize(state);
+    }
+
+    bool ok = false;
+    const double v = state.toDouble(&ok);
+    if (ok)
+        return formatNumber(v) + (unit.isEmpty() ? QString()
+                                                 : QLatin1Char(' ') + unit);
+
+    if (state == QLatin1String("on") || state == QLatin1String("off")) {
+        QString out = (state == QLatin1String("on")) ? QLatin1String("On")
+                                                     : QLatin1String("Off");
+        if (domain == QLatin1String("light") && state == QLatin1String("on")) {
+            const int pct = brightnessPercent(card);
+            if (attrs.contains(QLatin1String("brightness")) && pct >= 0)
+                out += QString::fromLatin1(" · %1 %").arg(pct);
+        }
+        return out;
+    }
+    return capitalize(state);
+}
+
+// 5.2: brightness support for lights — the attribute is present on lit
+// lights, supported_features bit 1 (BRIGHTINESS... BRIGHTNESS) covers the
+// ones that can do it while off.
+bool supportsBrightness(const QVariantMap &card)
+{
+    if (card.value(QLatin1String("domain")).toString() != QLatin1String("light"))
+        return false;
+    const QVariantMap attrs = card.value(QLatin1String("attributes")).toMap();
+    if (attrs.contains(QLatin1String("brightness")))
+        return true;
+    return (attrs.value(QLatin1String("supported_features")).toInt() & 1) != 0;
+}
+
+int brightnessPercent(const QVariantMap &card)
+{
+    const QVariantMap attrs = card.value(QLatin1String("attributes")).toMap();
+    if (!attrs.contains(QLatin1String("brightness")))
+        return -1;
+    const double brightness = attrs.value(QLatin1String("brightness")).toDouble();
+    if (brightness < 0)
+        return -1;
+    int pct = static_cast<int>(brightness * 100.0 / 255.0 + 0.5);
+    if (pct < 0) pct = 0;
+    if (pct > 100) pct = 100;
+    return pct;
+}
+
+QSet<QString> wantedEntities(const QVariantList &dashboards)
+{
+    QSet<QString> wanted;
+    for (int d = 0; d < dashboards.size(); ++d) {
+        const QList<QVariant> views = dashboards.at(d).toMap()
+                .value(QLatin1String("views")).toList();
+        for (int v = 0; v < views.size(); ++v) {
+            const QList<QVariant> sections = views.at(v).toMap()
+                    .value(QLatin1String("sections")).toList();
+            for (int s = 0; s < sections.size(); ++s) {
+                const QList<QVariant> entities = sections.at(s).toMap()
+                        .value(QLatin1String("entities")).toList();
+                for (int e = 0; e < entities.size(); ++e) {
+                    const QString id = entities.at(e).toMap()
+                            .value(QLatin1String("entity_id")).toString();
+                    if (!id.isEmpty())
+                        wanted.insert(id);
+                }
+            }
+        }
+    }
+    return wanted;
+}
+
 QVariantMap entityCard(const QString &entityId, const QString &customName,
                        const QHash<QString, QVariantMap> &states)
 {
@@ -158,6 +382,8 @@ QVariantMap entityCard(const QString &entityId, const QString &customName,
     if (state.isEmpty())
         state = QLatin1String("unavailable");
 
+    const QVariantMap attributes = st.value(QLatin1String("attributes")).toMap();
+
     QVariantMap card;
     card[QLatin1String("entity_id")] = entityId;
     card[QLatin1String("domain")] = domain;
@@ -167,6 +393,12 @@ QVariantMap entityCard(const QString &entityId, const QString &customName,
     card[QLatin1String("unit")] = st.value(QLatin1String("unit")).toString();
     card[QLatin1String("toggleable")] = toggleableDomain(domain);
     card[QLatin1String("icon")] = iconFor(domain);
+    // U1/U4/C9: PNG icon, display line and the raw attributes of wanted
+    // entities (kept by onStatesReply for entities on visible dashboards)
+    card[QLatin1String("icon_asset")] = iconAssetForDomain(
+            domain, attributes.value(QLatin1String("device_class")).toString());
+    card[QLatin1String("display")] = formatState(card);
+    card[QLatin1String("attributes")] = QVariant(attributes);
     return card;
 }
 

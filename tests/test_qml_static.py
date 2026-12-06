@@ -33,11 +33,12 @@ QTQUICK_ONLY = [
      'Cascades types may be shadowed'),
     (r"\bXmlListModel\b|\bTimer\s*\{|\bMouseArea\b|\bRectangle\b|\bImage\s*\{|\bText\s*\{",
      'visual QtQuick types cannot be mixed with Cascades; use Label/ImageView/Container'),
-    (r"\bon(?!CheckedChanged\b)[A-Z][A-Za-z0-9]*Changed\s*:\s*\{?\s*$",
+    (r"\bon(?!CheckedChanged\b|ValueChanged\b|ImmediateValueChanged\b)[A-Z][A-Za-z0-9]*Changed\s*:\s*\{?\s*$",
      'signal handlers of a context property do not fire on an arbitrary QML '
      'object (only via Connections, which Cascades does not provide); '
-     'handle the change in C++ instead. onCheckedChanged is allowed: '
-     'checked is a real property of the declared ToggleSwitch/CheckBox.'),
+     'handle the change in C++ instead. onCheckedChanged (ToggleButton/'
+     'CheckBox) and onValueChanged / onImmediateValueChanged (Slider) are '
+     'allowed: those are real properties of the declared control.'),
     (r"\bonLongPress(Started|Ended|Canceled)\b",
      'the runtime LongPressHandler (bb/cascades/core/longpresshandler.h, '
      'confirmed in slog2: "Cannot assign to non-existent property '

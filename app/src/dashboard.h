@@ -10,6 +10,7 @@
 #include <QHash>
 #include <QPair>
 #include <QList>
+#include <QSet>
 #include <QVariant>
 #include <QVariantMap>
 #include <QString>
@@ -50,6 +51,26 @@ QString iconFor(const QString &domain);
 // asset path of a bundled Material Design icon for a "mdi:*" name;
 // unknown names fall back to the Home Assistant logo
 QString iconAssetForMdi(const QString &mdi);
+
+// U1: bundled PNG icon for an entity, chosen by domain and (when present)
+// the device_class attribute (door, motion, temperature…). Empty when no
+// PNG matches — the caller falls back to the text glyph of iconFor().
+QString iconAssetForDomain(const QString &domain, const QString &deviceClass);
+
+// U4: one human-readable state line for the row's second line:
+// "On · 49 %", "2.4 °C", "63 121 km", "Cloudy · 2.4 °C", "Unplugged".
+QString formatState(const QVariantMap &card);
+
+// 5.2: light brightness. supportsBrightness reads the card's attributes
+// (brightness present or the supported_features BRIGHTNESS bit);
+// brightnessPercent returns 0..100, or -1 when unknown.
+bool supportsBrightness(const QVariantMap &card);
+int brightnessPercent(const QVariantMap &card);
+
+// C9: entity ids present on any dashboard's views — the only entities whose
+// full attributes are kept in the states cache.
+QSet<QString> wantedEntities(const QVariantList &dashboards);
+
 QVariantMap entityCard(const QString &entityId, const QString &customName,
                        const QHash<QString, QVariantMap> &states);
 

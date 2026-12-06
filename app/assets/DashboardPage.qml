@@ -1,8 +1,10 @@
 import bb.cascades 1.2
 
 // Flat Clock-style list: section headers + one full-width row per entity.
-// Toggleable entities get a native ToggleSwitch on the right (like an alarm
-// row in the Clock app); sensors show their state text.
+// Row: PNG icon (U1), name + grey state line (U3), native ToggleButton for
+// toggleable entities (U2), state text for sensors. Tapping a light row with
+// brightness support pushes the brightness page (5.2); any other toggleable
+// row toggles on tap.
 Page {
             titleBar: TitleBar {
                 title: ha.dashboardTitle
@@ -54,70 +56,95 @@ Page {
                                     preferredWidth: Infinity
                                     leftPadding: 20
                                     rightPadding: 20
-                                    topPadding: 14
-                                    bottomPadding: 14
+                                    topPadding: 12
+                                    bottomPadding: 12
                                     layout: StackLayout {
                                         orientation: LayoutOrientation.LeftToRight
                                     }
 
+                                    // U1: bundled MDI PNG per domain/device_class
+                                    ImageView {
+                                        visible: ListItemData.e
+                                                 && ListItemData.e.icon_asset ? true : false
+                                        imageSource: ListItemData.e
+                                                     ? ListItemData.e.icon_asset : ""
+                                        verticalAlignment: VerticalAlignment.Center
+                                    }
+                                    // fallback: text glyph (no PNG for the domain)
+                                    Label {
+                                        visible: ListItemData.e
+                                                 && ListItemData.e.icon_asset ? false : true
+                                        text: ListItemData.e ? ListItemData.e.icon : ""
+                                        verticalAlignment: VerticalAlignment.Center
+                                    }
+
+                                    // U3: two lines — name, grey state line
                                     Container {
                                         layoutProperties: StackLayoutProperties {
                                             spaceQuota: 1
                                         }
+                                        leftMargin: 16
                                         Label {
-                                            text: ListItemData.e
-                                                  ? ListItemData.e.icon + "  " + ListItemData.e.name
-                                                  : ""
+                                            text: ListItemData.e ? ListItemData.e.name : ""
                                             textStyle.base: SystemDefaults.TextStyles.BodyText
+                                        }
+                                        Label {
+                                            visible: ListItemData.e ? true : false
+                                            text: ListItemData.e ? ListItemData.e.display : ""
+                                            textStyle.base: SystemDefaults.TextStyles.SmallText
                                             textStyle.color: ListItemData.e
                                                              && ListItemData.e.toggleable
                                                              && ListItemData.e.state == "on"
-                                                             ? Color.create("#00a8df") : Color.Default
+                                                             ? Color.create("#00a8df") : Color.Gray
                                         }
                                     }
 
-                                    // sensors (and anything not toggleable): state text
-                                    Label {
-                                        visible: ListItemData.e ? !ListItemData.e.toggleable : false
-                                        text: ListItemData.e
-                                              ? ListItemData.e.state + (ListItemData.e.unit ? " " + ListItemData.e.unit : "")
-                                              : ""
-                                        textStyle.base: SystemDefaults.TextStyles.BodyText
-                                        textStyle.color: Color.Gray
-                                        verticalAlignment: VerticalAlignment.Center
-                                    }
-
-                                    // toggleable: BB10 Clock-style pill switch.
-                                    // This runtime has no ToggleSwitch in QML
-                                    // (confirmed on device and in
-                                    // plugins.qmltypes), so we render a pair of
-                                    // pre-baked PNGs. Taps land on the row's
-                                    // TapHandler, which flips the entity.
-                                    ImageView {
+                                    // U2: native BB10 toggle (probe: works inside
+                                    // a ListItemComponent delegate). checked is a
+                                    // binding; a user tap breaks it, so the
+                                    // handler restores it after sending the toggle.
+                                    ToggleButton {
                                         visible: ListItemData.e ? ListItemData.e.toggleable : false
-                                        imageSource: (ListItemData.e && ListItemData.e.state == "on")
-                                                     ? "asset:///images/switch-on.png"
-                                                     : "asset:///images/switch-off.png"
-                                        preferredWidth: 96
-                                        preferredHeight: 56
+                                        checked: ListItemData.e
+                                                 ? ListItemData.e.state == "on" : false
+                                        onCheckedChanged: {
+                                            if (!ListItemData.e || !ListItemData.e.toggleable)
+                                                return;
+                                            if (checked == (ListItemData.e.state == "on"))
+                                                return; // model sync, not a user tap
+                                            entityRow.client.toggleCard(
+                                                        ListItemData.e.entity_id,
+                                                        ListItemData.e.domain, checked);
+                                            checked = Qt.binding(function() {
+                                                return ListItemData.e.state == "on";
+                                            });
+                                        }
                                         verticalAlignment: VerticalAlignment.Center
                                     }
 
                                     // NB: gesture handlers inside a
                                     // ListItemComponent only fire when attached
                                     // to the row container itself (confirmed on
-                                    // device); tap anywhere on the row flips a
-                                    // toggleable entity.
+                                    // device). Tapping a brightness-capable
+                                    // light row opens the detail page, other
+                                    // toggleable rows toggle (the switch itself
+                                    // consumes its own taps).
                                     gestureHandlers: [
                                         TapHandler {
                                             onTapped: {
                                                 if (!ListItemData.e
                                                         || !ListItemData.e.toggleable)
                                                     return;
-                                                entityRow.client.toggleCard(
-                                                            ListItemData.e.entity_id,
-                                                            ListItemData.e.domain,
-                                                            ListItemData.e.state != "on");
+                                                if (ListItemData.e.domain == "light"
+                                                        && ListItemData.e.state != "unavailable") {
+                                                    entityRow.client.openLightDetail(
+                                                                ListItemData.e);
+                                                } else {
+                                                    entityRow.client.toggleCard(
+                                                                ListItemData.e.entity_id,
+                                                                ListItemData.e.domain,
+                                                                ListItemData.e.state != "on");
+                                                }
                                             }
                                         }
                                     ]
