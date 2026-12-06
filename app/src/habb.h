@@ -78,15 +78,15 @@ public:
     // starts refreshing, or leaves loggedIn=false so QML shows the login sheet
     void init();
 
-    Q_INVOKABLE void refresh();
+    Q_SLOT void refresh(); // also the swipe-down menu (C++ connect)
     // login flow: validates url+token against GET /api/ and saves them
     Q_INVOKABLE void login(const QString &url, const QString &token);
-    Q_INVOKABLE void logout();
+    Q_SLOT void logout();
     Q_INVOKABLE void selectDashboard(int index);
     // switch the To-do tab to a single list (left menu)
     Q_INVOKABLE void selectTodoList(const QString &entityId);
     // fetch the lovelace layout over the websocket and cache it
-    Q_INVOKABLE void reloadLayout();
+    Q_SLOT void reloadLayout();
 
     Q_INVOKABLE void toggleCard(const QString &entityId, const QString &domain, bool on);
 
@@ -100,7 +100,7 @@ public:
     // called from main() with the root QML object so C++ can open/close the
     // login sheet when the logged-in state changes
     Q_INVOKABLE void attachRoot(QObject *root);
-    Q_INVOKABLE void showAbout();
+    Q_SLOT void showAbout();
 
 signals:
     void statusChanged();

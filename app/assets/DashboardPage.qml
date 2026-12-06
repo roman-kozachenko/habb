@@ -86,8 +86,10 @@ Page {
                                         verticalAlignment: VerticalAlignment.Center
                                     }
 
-                                    // toggleable: native switch, like an alarm row
-                                    ToggleSwitch {
+                                    // toggleable: native check control. NB: this
+                                    // runtime has no ToggleSwitch in QML (confirmed
+                                    // on device and in plugins.qmltypes)
+                                    CheckBox {
                                         visible: ListItemData.e ? ListItemData.e.toggleable : false
                                         checked: ListItemData.e ? ListItemData.e.state == "on" : false
                                         onCheckedChanged: {

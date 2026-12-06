@@ -6,35 +6,6 @@ import bb.cascades 1.2
 TabbedPane {
     showTabsOnActionBar: false
 
-    // swipe-down menu (like Clock's Help / Bedside Mode / Clock Settings)
-    MenuDefinition {
-        ActionItem {
-            title: "Refresh"
-            onTriggered: {
-                ha.refresh();
-            }
-        }
-        ActionItem {
-            title: "Reload layout"
-            onTriggered: {
-                ha.reloadLayout();
-            }
-        }
-        ActionItem {
-            title: "About"
-            onTriggered: {
-                ha.showAbout();
-            }
-        }
-        ActionItem {
-            title: "Log out"
-            onTriggered: {
-                ha.logout();
-                loginSheet.open();
-            }
-        }
-    }
-
     Tab {
         title: "HABB"
         DashboardPage {

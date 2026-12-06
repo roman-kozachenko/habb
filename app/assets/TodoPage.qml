@@ -57,12 +57,15 @@ Page {
                                     property variant itemFieldRef: itemField
                                     visible: ListItemData.ItemType == "todoitem"
                                     preferredWidth: Infinity
-                                    topPadding: 8
-                                    bottomPadding: 8
                                     leftPadding: 10
-                                    layout: StackLayout {
-                                        orientation: LayoutOrientation.LeftToRight
-                                    }
+                                    Container {
+                                        // the visible row: check + summary
+                                        horizontalAlignment: HorizontalAlignment.Fill
+                                        topPadding: 8
+                                        bottomPadding: 8
+                                        layout: StackLayout {
+                                            orientation: LayoutOrientation.LeftToRight
+                                        }
                                     Container {
                                         preferredWidth: 46
                                         preferredHeight: 46
@@ -86,13 +89,6 @@ Page {
                                         textStyle.base: SystemDefaults.TextStyles.BodyText
                                         textStyle.color: ListItemData.done ? Color.Gray : Color.Default
                                     }
-                                    Container {
-                                        // hairline separator, like the Clock lists
-                                        preferredWidth: Infinity
-                                        preferredHeight: 1
-                                        background: Color.create("#282828")
-                                        verticalAlignment: VerticalAlignment.Bottom
-                                    }
                                     gestureHandlers: [
                                         TapHandler {
                                             onTapped: {
@@ -100,7 +96,7 @@ Page {
                                                               !ListItemData.done);
                                             }
                                         }
-                                    ]
+                                    ],
                                     contextActions: [
                                         ActionSet {
                                             ActionItem {
@@ -123,6 +119,13 @@ Page {
                                             }
                                         }
                                     ]
+                                    }
+                                    Container {
+                                        // hairline separator, like the Clock lists
+                                        preferredWidth: Infinity
+                                        preferredHeight: 1
+                                        background: Color.create("#282828")
+                                    }
                                 }
                             }
                         }
@@ -143,6 +146,7 @@ Page {
                 },
                 ActionItem {
                     title: "New list"
+                    imageSource: "asset:///images/playlist-plus.png"
                     ActionBar.placement: ActionBarPlacement.InOverflow
                     onTriggered: {
                         newListSheet.open();

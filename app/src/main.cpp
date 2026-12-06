@@ -4,7 +4,9 @@
  * calls this exported main() (Tengram's pattern).
  */
 #include <bb/cascades/AbstractPane>
+#include <bb/cascades/ActionItem>
 #include <bb/cascades/Application>
+#include <bb/cascades/Menu>
 #include <bb/cascades/QmlDocument>
 
 #include <QDeclarativeContext>
@@ -13,6 +15,34 @@
 #include "habb.h"
 
 using namespace bb::cascades;
+
+// The swipe-down application menu (Clock-style Help/Settings row) is built
+// here, not in QML: MenuDefinition as a QML child or attached property is
+// rejected by the Qt 4.8 QML parser of this NDK (both variants were tried
+// and crashed on load).
+static void createAppMenu(HaClient *ha, QObject *parent)
+{
+    // one "Reload" refreshes both the entity states and the dashboard layout
+    ActionItem *reload = ActionItem::create()
+            .title("Reload").imageSource(QUrl("asset:///images/reload.png"))
+            .parent(parent);
+    ActionItem *about = ActionItem::create()
+            .title("About").imageSource(QUrl("asset:///images/information.png"))
+            .parent(parent);
+    ActionItem *logout = ActionItem::create()
+            .title("Log out").imageSource(QUrl("asset:///images/logout.png"))
+            .parent(parent);
+    QObject::connect(reload, SIGNAL(triggered()), ha, SLOT(refresh()));
+    QObject::connect(reload, SIGNAL(triggered()), ha, SLOT(reloadLayout()));
+    QObject::connect(about, SIGNAL(triggered()), ha, SLOT(showAbout()));
+    QObject::connect(logout, SIGNAL(triggered()), ha, SLOT(logout()));
+
+    Menu *menu = Menu::create().parent(parent);
+    menu->addAction(reload);
+    menu->addAction(about);
+    menu->addAction(logout);
+    Application::instance()->setMenu(menu);
+}
 
 Q_DECL_EXPORT int main(int argc, char **argv)
 {
@@ -34,6 +64,7 @@ Q_DECL_EXPORT int main(int argc, char **argv)
     if (!root)
         return 1;
     app.setScene(root);
+    createAppMenu(&ha, &app);
     ha.attachRoot(root); // C++ drives the login sheet open/close
     ha.init(); // load or ask for credentials after the scene is up
 
