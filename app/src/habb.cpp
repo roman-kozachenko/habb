@@ -628,6 +628,34 @@ void HaClient::toggleCard(const QString &entityId, const QString &domain, bool o
     const QString body = QString::fromLatin1("{\"entity_id\":\"%1\"}").arg(entityId);
     post("/api/services/" + domain + "/" + service, body.toUtf8(), SLOT(onServiceReply()));
     setStatus(QLatin1String("... ") + service + QLatin1Char(' ') + entityId);
+    applyCardState(entityId, on ? "on" : "off"); // optimistic, refresh confirms
+}
+
+// Flip one card's state in the local rows/model so the UI reacts instantly.
+void HaClient::applyCardState(const QString &entityId, const QString &state)
+{
+    m_states[entityId][QLatin1String("state")] = state;
+    bool changed = false;
+    for (int i = 0; i < m_rows.size(); ++i) {
+        const QVariantMap row = m_rows.at(i);
+        if (row.value(QLatin1String("ItemType")).toString() != QLatin1String("pair"))
+            continue;
+        QVariantMap out = row;
+        const char *sides[2] = { "a", "b" };
+        for (int s = 0; s < 2; ++s) {
+            QVariantMap card = row.value(QLatin1String(sides[s])).toMap();
+            if (card.value(QLatin1String("entity_id")).toString() == entityId) {
+                card[QLatin1String("state")] = state;
+                out[QLatin1String(sides[s])] = card;
+            }
+        }
+        if (out != row) {
+            m_rows[i] = out;
+            changed = true;
+        }
+    }
+    if (changed)
+        syncModel(m_model, m_rows, true);
 }
 
 void HaClient::onServiceReply()
@@ -638,10 +666,9 @@ void HaClient::onServiceReply()
     reply->deleteLater();
     if (reply->error() != QNetworkReply::NoError) {
         setStatus(QString::fromLatin1("service error: %1").arg(reply->errorString()));
-        return;
     }
-    // HA applies the command asynchronously: refetch all states shortly after.
-    setStatus(QLatin1String("ok, refreshing..."));
+    // HA applies the command asynchronously: refetch all states shortly after
+    // (also reverts the optimistic state flip when the service failed).
     QTimer::singleShot(TodoRefreshDelayMs, this, SLOT(refresh()));
 }
 
@@ -716,7 +743,10 @@ void HaClient::onTodoMutationReply()
         return;
     reply->deleteLater();
     if (reply->error() != QNetworkReply::NoError) {
+        qDebug() << "habb: todo mutation failed" << reply->error()
+                 << reply->attribute(QNetworkRequest::HttpStatusCodeAttribute);
         setTodoStatus(QString::fromLatin1("todo error: %1").arg(reply->errorString()));
+        loadTodos(); // revert the optimistic flip
         return;
     }
     afterTodoMutation();
@@ -744,6 +774,27 @@ void HaClient::todoToggle(const QString &entityId, const QString &uid, bool done
     const QString body = QString::fromLatin1("{\"entity_id\":\"%1\",\"item\":\"%2\",\"status\":\"%3\"}")
             .arg(entityId, uid, done ? QLatin1String("completed") : QLatin1String("needs_action"));
     post("/api/services/todo/update_item", body.toUtf8(), SLOT(onTodoMutationReply()));
+    applyTodoDone(entityId, uid, done); // optimistic, loadTodos() confirms
+}
+
+// Flip one item's done flag in the local rows/model so the checkmark reacts
+// instantly; the server reload keeps or reverts it.
+void HaClient::applyTodoDone(const QString &entityId, const QString &uid, bool done)
+{
+    bool changed = false;
+    for (int i = 0; i < m_todoRows.size(); ++i) {
+        const QVariantMap row = m_todoRows.at(i);
+        if (row.value(QLatin1String("entity_id")).toString() == entityId
+                && row.value(QLatin1String("uid")).toString() == uid
+                && row.value(QLatin1String("done")).toBool() != done) {
+            QVariantMap out = row;
+            out[QLatin1String("done")] = done;
+            m_todoRows[i] = out;
+            changed = true;
+        }
+    }
+    if (changed)
+        syncModel(m_todoModel, m_todoRows, true);
 }
 
 void HaClient::todoRename(const QString &entityId, const QString &uid, const QString &summary)

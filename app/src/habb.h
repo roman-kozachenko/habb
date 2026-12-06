@@ -120,6 +120,8 @@ private:
     void post(const QString &path, const QByteArray &body, const char *member);
     void fetchAllTodoItems();
     void afterTodoMutation();
+    void applyCardState(const QString &entityId, const QString &state);
+    void applyTodoDone(const QString &entityId, const QString &uid, bool done);
     void updateLoginSheet(); // open when logged out, close when logged in
 
     QNetworkAccessManager m_nam;

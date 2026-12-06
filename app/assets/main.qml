@@ -65,25 +65,77 @@ TabbedPane {
                                         orientation: LayoutOrientation.LeftToRight
                                     }
 
-                                    // left card
+                                    // a card
                                     Container {
                                         visible: ListItemData.a ? ListItemData.a.entity_id ? true : false : false
                                         layoutProperties: StackLayoutProperties {
                                             spaceQuota: 1
                                         }
-                                        topMargin: 4
-                                        bottomMargin: 4
-                                        rightMargin: 5
+                                        layout: DockLayout {
+                                        }
+                                        topMargin: 8
+                                        bottomMargin: 8
+                                        rightMargin: 6
+                                        leftMargin: 1
                                         preferredHeight: 130
-                                        background: ListItemData.a && ListItemData.a.toggleable
-                                                   ? (ListItemData.a.state == "on"
-                                                      ? Color.create("#ffe6871e")
-                                                      : Color.create("#ff8a8a8a"))
-                                                   : Color.create("#22808080")
-                                        topPadding: 12
-                                        bottomPadding: 12
-                                        leftPadding: 12
-                                        rightPadding: 12
+
+                                        // rounded background with a thin border
+                                        ImageView {
+                                            horizontalAlignment: HorizontalAlignment.Fill
+                                            verticalAlignment: VerticalAlignment.Fill
+                                            imageSource: ListItemData.a && ListItemData.a.toggleable
+                                                         ? (ListItemData.a.state == "on"
+                                                            ? "asset:///images/card-on.png"
+                                                            : "asset:///images/card-off.png")
+                                                         : "asset:///images/card-idle.png"
+                                        }
+
+                                        Container {
+                                            horizontalAlignment: HorizontalAlignment.Fill
+                                            topPadding: 14
+                                            bottomPadding: 12
+                                            leftPadding: 14
+                                            rightPadding: 12
+                                            Container {
+                                                horizontalAlignment: HorizontalAlignment.Fill
+                                                layout: StackLayout {
+                                                    orientation: LayoutOrientation.LeftToRight
+                                                }
+                                                Label {
+                                                    layoutProperties: StackLayoutProperties {
+                                                        spaceQuota: 1
+                                                    }
+                                                    text: ListItemData.a
+                                                          ? (ListItemData.a.domain == "light"
+                                                             ? ListItemData.a.name
+                                                             : ListItemData.a.icon + " " + ListItemData.a.name)
+                                                          : ""
+                                                    textStyle.base: SystemDefaults.TextStyles.BodyText
+                                                    textStyle.fontWeight: FontWeight.Bold
+                                                    textStyle.color: ListItemData.a && ListItemData.a.toggleable
+                                                                     && ListItemData.a.state == "on" ? Color.White : Color.Default
+                                                }
+                                                ImageView {
+                                                    visible: ListItemData.a ? ListItemData.a.domain == "light" : false
+                                                    imageSource: ListItemData.a && ListItemData.a.state == "on"
+                                                                 ? "asset:///images/bulb-on.svg"
+                                                                 : "asset:///images/bulb-off.svg"
+                                                    preferredWidth: 34
+                                                    preferredHeight: 34
+                                                    verticalAlignment: VerticalAlignment.Center
+                                                }
+                                            }
+                                            Label {
+                                                visible: ListItemData.a ? !ListItemData.a.toggleable : false
+                                                text: ListItemData.a
+                                                      ? ListItemData.a.state + (ListItemData.a.unit ? " " + ListItemData.a.unit : "")
+                                                      : ""
+                                                textStyle.base: SystemDefaults.TextStyles.SmallText
+                                                textStyle.color: Color.Gray
+                                                topMargin: 4
+                                            }
+                                        }
+
                                         gestureHandlers: [
                                             TapHandler {
                                                 onTapped: {
@@ -93,43 +145,79 @@ TabbedPane {
                                                 }
                                             }
                                         ]
-                                        Label {
-                                            text: ListItemData.a
-                                                  ? (ListItemData.a.icon + " " + ListItemData.a.name) : ""
-                                            textStyle.base: SystemDefaults.TextStyles.BodyText
-                                            textStyle.fontWeight: FontWeight.Bold
-                                            textStyle.color: ListItemData.a && ListItemData.a.toggleable
-                                                             && ListItemData.a.state == "on" ? Color.White : Color.Default
-                                        }
-                                        Label {
-                                            visible: ListItemData.a ? !ListItemData.a.toggleable : false
-                                            text: ListItemData.a
-                                                  ? ListItemData.a.state + (ListItemData.a.unit ? " " + ListItemData.a.unit : "")
-                                                  : ""
-                                            textStyle.base: SystemDefaults.TextStyles.SmallText
-                                            textStyle.color: Color.Gray
-                                        }
                                     }
 
-                                    // right card
+                                    // b card
                                     Container {
                                         visible: ListItemData.b ? ListItemData.b.entity_id ? true : false : false
                                         layoutProperties: StackLayoutProperties {
                                             spaceQuota: 1
                                         }
-                                        topMargin: 4
-                                        bottomMargin: 4
-                                        leftMargin: 5
+                                        layout: DockLayout {
+                                        }
+                                        topMargin: 8
+                                        bottomMargin: 8
+                                        leftMargin: 6
+                                        rightMargin: 1
                                         preferredHeight: 130
-                                        background: ListItemData.b && ListItemData.b.toggleable
-                                                   ? (ListItemData.b.state == "on"
-                                                      ? Color.create("#ffe6871e")
-                                                      : Color.create("#ff8a8a8a"))
-                                                   : Color.create("#22808080")
-                                        topPadding: 12
-                                        bottomPadding: 12
-                                        leftPadding: 12
-                                        rightPadding: 12
+
+                                        // rounded background with a thin border
+                                        ImageView {
+                                            horizontalAlignment: HorizontalAlignment.Fill
+                                            verticalAlignment: VerticalAlignment.Fill
+                                            imageSource: ListItemData.b && ListItemData.b.toggleable
+                                                         ? (ListItemData.b.state == "on"
+                                                            ? "asset:///images/card-on.png"
+                                                            : "asset:///images/card-off.png")
+                                                         : "asset:///images/card-idle.png"
+                                        }
+
+                                        Container {
+                                            horizontalAlignment: HorizontalAlignment.Fill
+                                            topPadding: 14
+                                            bottomPadding: 12
+                                            leftPadding: 14
+                                            rightPadding: 12
+                                            Container {
+                                                horizontalAlignment: HorizontalAlignment.Fill
+                                                layout: StackLayout {
+                                                    orientation: LayoutOrientation.LeftToRight
+                                                }
+                                                Label {
+                                                    layoutProperties: StackLayoutProperties {
+                                                        spaceQuota: 1
+                                                    }
+                                                    text: ListItemData.b
+                                                          ? (ListItemData.b.domain == "light"
+                                                             ? ListItemData.b.name
+                                                             : ListItemData.b.icon + " " + ListItemData.b.name)
+                                                          : ""
+                                                    textStyle.base: SystemDefaults.TextStyles.BodyText
+                                                    textStyle.fontWeight: FontWeight.Bold
+                                                    textStyle.color: ListItemData.b && ListItemData.b.toggleable
+                                                                     && ListItemData.b.state == "on" ? Color.White : Color.Default
+                                                }
+                                                ImageView {
+                                                    visible: ListItemData.b ? ListItemData.b.domain == "light" : false
+                                                    imageSource: ListItemData.b && ListItemData.b.state == "on"
+                                                                 ? "asset:///images/bulb-on.svg"
+                                                                 : "asset:///images/bulb-off.svg"
+                                                    preferredWidth: 34
+                                                    preferredHeight: 34
+                                                    verticalAlignment: VerticalAlignment.Center
+                                                }
+                                            }
+                                            Label {
+                                                visible: ListItemData.b ? !ListItemData.b.toggleable : false
+                                                text: ListItemData.b
+                                                      ? ListItemData.b.state + (ListItemData.b.unit ? " " + ListItemData.b.unit : "")
+                                                      : ""
+                                                textStyle.base: SystemDefaults.TextStyles.SmallText
+                                                textStyle.color: Color.Gray
+                                                topMargin: 4
+                                            }
+                                        }
+
                                         gestureHandlers: [
                                             TapHandler {
                                                 onTapped: {
@@ -139,22 +227,6 @@ TabbedPane {
                                                 }
                                             }
                                         ]
-                                        Label {
-                                            text: ListItemData.b
-                                                  ? (ListItemData.b.icon + " " + ListItemData.b.name) : ""
-                                            textStyle.base: SystemDefaults.TextStyles.BodyText
-                                            textStyle.fontWeight: FontWeight.Bold
-                                            textStyle.color: ListItemData.b && ListItemData.b.toggleable
-                                                             && ListItemData.b.state == "on" ? Color.White : Color.Default
-                                        }
-                                        Label {
-                                            visible: ListItemData.b ? !ListItemData.b.toggleable : false
-                                            text: ListItemData.b
-                                                  ? ListItemData.b.state + (ListItemData.b.unit ? " " + ListItemData.b.unit : "")
-                                                  : ""
-                                            textStyle.base: SystemDefaults.TextStyles.SmallText
-                                            textStyle.color: Color.Gray
-                                        }
                                     }
                                 }
                             }
@@ -201,13 +273,6 @@ TabbedPane {
         Page {
             titleBar: TitleBar {
                 title: "To-do"
-                acceptAction: ActionItem {
-                    title: "Add item"
-                    imageSource: "asset:///images/icon.png"
-                    onTriggered: {
-                        addItemSheet.open();
-                    }
-                }
             }
             Container {
                 layout: StackLayout {
@@ -252,6 +317,18 @@ TabbedPane {
                                             textStyle.base: SystemDefaults.TextStyles.TitleText
                                             textStyle.fontWeight: FontWeight.Bold
                                         }
+                                        contextActions: [
+                                            ActionSet {
+                                                ActionItem {
+                                                    title: "Add item"
+                                                    onTriggered: {
+                                                        addItemSheet.targetList = ListItemData;
+                                                        addItemField.text = "";
+                                                        addItemSheet.open();
+                                                    }
+                                                }
+                                            }
+                                        ]
                                     }
                                 }
 
@@ -326,6 +403,14 @@ TabbedPane {
             }
 
             actions: [
+                ActionItem {
+                    title: "Add item"
+                    ActionBar.placement: ActionBarPlacement.InOverflow
+                    onTriggered: {
+                        addItemSheet.targetList = null; // pick a list in the sheet
+                        addItemSheet.open();
+                    }
+                },
                 ActionItem {
                     title: "Refresh"
                     ActionBar.placement: ActionBarPlacement.InOverflow
@@ -438,6 +523,7 @@ TabbedPane {
                         hintText: "new item"
                     }
                     ListView {
+                        visible: addItemSheet.targetList ? false : true
                         dataModel: ArrayDataModel {
                             id: addListPickerModel
                         }
