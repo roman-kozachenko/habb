@@ -1412,18 +1412,19 @@ void HaClient::setAssistBusy(bool busy)
     }
 }
 
-// The agent id for /api/conversation/process: the selected pipeline's
-// conversation engine; empty = the server's preferred pipeline (no agent_id).
-QString HaClient::selectedAgentId() const
+// The pipeline row in effect: the selected one, or the preferred one when
+// nothing is selected. 0 when the list is not loaded yet.
+QVariantMap HaClient::effectivePipeline() const
 {
-    if (m_pipelineId.isEmpty() || m_pipelineId == m_preferredPipelineId)
-        return QString();
+    const QString want = m_pipelineId.isEmpty() ? m_preferredPipelineId : m_pipelineId;
     for (int i = 0; i < m_pipelines.size(); ++i) {
         const QVariantMap p = m_pipelines.at(i).toMap();
-        if (p.value(QLatin1String("id")).toString() == m_pipelineId)
-            return p.value(QLatin1String("agent_id")).toString();
+        if (p.value(QLatin1String("id")).toString() == want)
+            return p;
     }
-    return QString();
+    if (m_pipelineId.isEmpty() && !m_pipelines.isEmpty())
+        return m_pipelines.at(0).toMap(); // no preferred id known: first one
+    return QVariantMap();
 }
 
 void HaClient::assistSend(const QString &textIn)
@@ -1436,15 +1437,26 @@ void HaClient::assistSend(const QString &textIn)
     row[QLatin1String("role")] = QLatin1String("user");
     row[QLatin1String("text")] = text;
     m_assistModel->append(QVariant(row));
+    scrollToAssistEnd();
     setAssistBusy(true);
 
     QVariantMap payload;
     payload[QLatin1String("text")] = text;
     if (!m_assistConversationId.isEmpty())
         payload[QLatin1String("conversation_id")] = m_assistConversationId;
-    const QString agentId = selectedAgentId();
-    if (!agentId.isEmpty())
-        payload[QLatin1String("agent_id")] = agentId;
+    // always name the pipeline explicitly and send its language: the local
+    // intents pipeline matches by language (probed from the host: without
+    // "language" the RU intents do not match and HA answers "Sorry, I
+    // couldn't understand that")
+    const QVariantMap pipeline = effectivePipeline();
+    if (!pipeline.isEmpty()) {
+        const QString agentId = pipeline.value(QLatin1String("agent_id")).toString();
+        if (!agentId.isEmpty())
+            payload[QLatin1String("agent_id")] = agentId;
+        const QString lang = pipeline.value(QLatin1String("language")).toString();
+        if (!lang.isEmpty() && lang != QLatin1String("*"))
+            payload[QLatin1String("language")] = lang;
+    }
     // LLM agents can think for a while: 90 s instead of the 20 s default
     post(QLatin1String("/api/conversation/process"), Dash::jsonBody(payload),
          SLOT(onAssistReply()), 90 * 1000);
@@ -1476,6 +1488,21 @@ void HaClient::onAssistReply()
     row[QLatin1String("role")] = QLatin1String("assistant");
     row[QLatin1String("text")] = text;
     m_assistModel->append(QVariant(row));
+    scrollToAssistEnd();
+}
+
+// keep the newest bubble visible (the ListView lives in QML)
+void HaClient::scrollToAssistEnd()
+{
+    Page *page = m_assistPage.data();
+    if (!page)
+        return;
+    QObject *list = page->findChild<QObject *>(QLatin1String("assistBubbles"));
+    if (!list || m_assistModel->size() <= 0)
+        return;
+    QVariantList path;
+    path << (m_assistModel->size() - 1);
+    QMetaObject::invokeMethod(list, "scrollToItem", Q_ARG(QVariantList, path));
 }
 
 void HaClient::assistNewChat()

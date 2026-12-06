@@ -932,10 +932,12 @@ static void test_assist()
     p1["id"] = "01ka4m4qh2f12g9jfea8cy2g8r";
     p1["name"] = "Home Assistant";
     p1["conversation_engine"] = "conversation.home_assistant";
+    p1["language"] = "ru";
     QVariantMap p2;
     p2["id"] = "01m4x3xhrq1jvby1n5sezy6mnn";
     p2["name"] = "Mistral";
     p2["conversation_engine"] = "conversation.mistral_conversation";
+    p2["language"] = "en";
     QVariantMap result;
     result["pipelines"] = QVariantList() << QVariant(p1) << QVariant(p2);
     result["preferred_pipeline"] = "01m4x3xhrq1jvby1n5sezy6mnn";
@@ -943,7 +945,12 @@ static void test_assist()
     check("pipeline rows", rows.size() == 2
           && rows.at(0).value("name").toString() == "Home Assistant"
           && rows.at(0).value("agent_id").toString() == "conversation.home_assistant"
-          && rows.at(1).value("id").toString() == "01m4x3xhrq1jvby1n5sezy6mnn");
+          // language is carried too: /api/conversation/process needs it
+          // (probed: without it the RU intents pipeline answers
+          // "Sorry, I couldn't understand that")
+          && rows.at(0).value("language").toString() == "ru"
+          && rows.at(1).value("id").toString() == "01m4x3xhrq1jvby1n5sezy6mnn"
+          && rows.at(1).value("language").toString() == "en");
 }
 
 int main()

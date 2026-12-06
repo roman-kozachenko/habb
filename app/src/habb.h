@@ -234,7 +234,8 @@ private:
     void applyWanted();
     // Assist helpers
     void setAssistBusy(bool busy);
-    QString selectedAgentId() const;
+    QVariantMap effectivePipeline() const; // selected row, else preferred
+    void scrollToAssistEnd(); // keep the newest chat bubble visible
 
     QNetworkAccessManager m_nam;
     bb::cascades::ArrayDataModel *m_model;

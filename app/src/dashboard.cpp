@@ -113,6 +113,10 @@ QList<QVariantMap> pipelineRows(const QVariantMap &result)
         row[QLatin1String("id")] = p.value(QLatin1String("id"));
         row[QLatin1String("name")] = p.value(QLatin1String("name"));
         row[QLatin1String("agent_id")] = p.value(QLatin1String("conversation_engine"));
+        // sent as "language" to /api/conversation/process: the local intents
+        // pipeline matches by language (probed: without it — "Sorry, I
+        // couldn't understand that" for Russian)
+        row[QLatin1String("language")] = p.value(QLatin1String("language"));
         rows.append(row);
     }
     return rows;

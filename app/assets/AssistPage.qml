@@ -9,25 +9,34 @@ Page {
     titleBar: TitleBar {
         title: "Assist"
     }
+    layout: StackLayout {
+    }
+
+    // assistant (pipeline) picker; filled by HaClient::rebuildPipelineMenu.
+    // Fixed-height row at the top: bubbles never overlap it.
+    DropDown {
+        objectName: "pipelineDropDown"
+        title: "Assistant"
+        horizontalAlignment: HorizontalAlignment.Fill
+        visible: ha.pipelines.length > 1
+    }
+
+    // chat area: fills the remaining space, input docked to its bottom
     Container {
         layout: DockLayout {
         }
-
-        // assistant (pipeline) picker; filled by HaClient::rebuildPipelineMenu
-        DropDown {
-            objectName: "pipelineDropDown"
-            title: "Assistant"
-            horizontalAlignment: HorizontalAlignment.Fill
-            verticalAlignment: VerticalAlignment.Top
-            visible: ha.pipelines.length > 1
+        horizontalAlignment: HorizontalAlignment.Fill
+        verticalAlignment: VerticalAlignment.Fill
+        StackLayoutProperties {
+            spaceQuota: 1
         }
 
         ListView {
+            objectName: "assistBubbles"
             id: bubbles
             dataModel: ha.assistModel
             horizontalAlignment: HorizontalAlignment.Fill
             verticalAlignment: VerticalAlignment.Fill
-            topMargin: ha.pipelines.length > 1 ? 80 : 10
 
             listItemComponents: [
                 ListItemComponent {
