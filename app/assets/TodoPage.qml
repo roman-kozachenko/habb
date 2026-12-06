@@ -184,11 +184,14 @@ Page {
                 }
                 actions: [
                     ActionItem {
+                        // NB: ActionItem has no "visible" property in this
+                        // runtime; the trigger guards on edit mode instead
                         title: "Delete item"
-                        visible: itemSheet.targetItem ? true : false
                         imageSource: "asset:///images/trash.png"
                         ActionBar.placement: ActionBarPlacement.OnBar
                         onTriggered: {
+                            if (!itemSheet.targetItem)
+                                return; // add mode: nothing selected
                             ha.todoDeleteItem(itemSheet.targetItem.entity_id,
                                               itemSheet.targetItem.uid);
                             itemSheet.targetItem = null;
