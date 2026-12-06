@@ -204,6 +204,7 @@ Page {
                         itemField.text = "";
                         itemDescField.text = "";
                         itemDueField.text = "";
+                        itemDueField.picking = false;
                         itemSheet.open();
                     }
                 }
@@ -241,6 +242,7 @@ Page {
                     itemField.text = "";
                     itemDescField.text = "";
                     itemDueField.text = "";
+                    itemDueField.picking = false;
                     itemField.requestFocus();
                     if (closeAfter === true)
                         itemSheet.close();
@@ -338,24 +340,31 @@ Page {
                         id: itemDueField
                         objectName: "itemDueField"
                         property string text: ""
+                        // "Add due date" tapped: show the picker even while
+                        // the text is still empty (it fills on first change)
+                        property bool picking: false
 
-                        // the picker title shows "2026-12-06 16:50",
-                        // not the raw RFC3339 string (it was cut off)
-                        function dueTitle(iso) {
-                            if (!iso)
-                                return "no due date";
-                            var t = iso.indexOf("T");
-                            if (t > 0)
-                                return iso.substring(0, t) + " "
-                                        + iso.substring(t + 1, t + 6);
-                            return iso;
+                        // The picker's own title duplicated its right-side
+                        // value display, so the title stays empty and the
+                        // row is only shown when a date is wanted at all.
+                        Button {
+                            visible: itemDueField.text == ""
+                                    && !itemDueField.picking
+                            text: "Add due date"
+                            onClicked: {
+                                duePicker.resetValue();
+                                itemDueField.picking = true;
+                            }
                         }
                         // DateTime mode: HA todo due supports date+time, the
                         // calendar picker has the same date+time form
                         DateTimePicker {
                             id: duePicker
+                            visible: itemDueField.picking
+                                    || itemDueField.text != ""
+                            expanded: itemDueField.picking // open, not collapsed
                             mode: DateTimePickerMode.DateTime
-                            title: itemDueField.dueTitle(itemDueField.text)
+                            title: ""
                             value: new Date()
                             onValueChanged: {
                                 // RFC3339 with the local offset, the form
@@ -369,6 +378,7 @@ Page {
                             text: "Clear due date"
                             onClicked: {
                                 itemDueField.text = "";
+                                itemDueField.picking = false;
                                 duePicker.resetValue();
                             }
                         }

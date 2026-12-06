@@ -1637,6 +1637,10 @@ void HaClient::todoOpenEditor(const QString &entityId, const QString &uid,
         if (field)
             field->setProperty("text", fields[i].value);
     }
+    // show the picker only when the item has a due date; without one the
+    // QML side shows the "Add due date" button instead
+    if (QObject *dueField = sheet->findChild<QObject *>(QLatin1String("itemDueField")))
+        dueField->setProperty("picking", !due.isEmpty());
     QMetaObject::invokeMethod(sheet, "open");
 }
 
