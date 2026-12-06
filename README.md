@@ -48,16 +48,14 @@ Dockerfile.tests          build image: BB10 NDK + host Qt 4 for the C++ tests
 
 ## What is not in the repo
 
-Credentials are local (gitignored):
+Nothing is bundled into the bar (C14): a `.bar` is a shareable zip, a token
+inside it would leak on every transfer. The login flow (URL + long-lived
+access token, validated against `GET /api/`) is the only way in; the working
+pair is saved to the app data dir on the phone as `~/.habb-creds` — written
+atomically with owner-only permissions (0600).
 
-- `~/.config/habb/creds.yaml` — *optional* build-time seed (`url:` / `token:`
-  lines). If present it is bundled into the bar and pre-logins the app; if
-  absent the app shows the login form instead. The token entered in the app is
-  stored in the app's data directory on the phone (`~/.habb-creds` there).
-- `app/assets/creds.yaml` — copied into the bar by `scripts/build.sh`.
-
-**The token travels inside the .bar** — fine for a private phone, don't share
-the file.
+`~/bb10/habb/app/assets/creds.yaml` may exist locally as a *dev* convenience
+for `scripts/fetch-dashboards.py`; it is gitignored and never packaged.
 
 ## Building (Linux x86_64 + Docker)
 
@@ -93,8 +91,10 @@ with `V3ROOT_KEY=`).
 
 ## Notes
 
-- TLS certificate errors are ignored (the phone's OpenSSL 1.0 against a modern
-  server chain). Only point it at your own server.
+- TLS certificate verification is off by default (the phone's OpenSSL 1.0
+  against a modern server chain); turn it on in the swipe-down menu → Settings
+  → *Verify TLS certificate*. Either way, only point the app at your own
+  server.
 - Works with HA's long-lived access tokens (`Authorization: Bearer ...`).
 - New to-do lists are created through the HA config-flow REST API
   (`local_todo`, field `todo_list_name`) — no websocket needed.

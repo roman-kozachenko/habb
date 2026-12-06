@@ -80,17 +80,24 @@ static void settingsSetValue(const QString &key, const QString &value)
     }
     if (!replaced)
         lines.append(key + QLatin1Char(':') + value);
-    QFile out(settingsStorePath());
-    if (out.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-        for (int i = 0; i < lines.size(); ++i)
-            out.write((lines.at(i) + QLatin1Char('\n')).toUtf8());
-    }
+    QByteArray data;
+    for (int i = 0; i < lines.size(); ++i)
+        data += (lines.at(i) + QLatin1Char('\n')).toUtf8();
+    // atomic + 600: the file sits next to the token
+    Dash::writeFileAtomic(settingsStorePath(), data);
 }
 
 // The status bar is hidden unless the user turned it on previously.
 static bool loadStatusBarVisible()
 {
     return settingsValue(QLatin1String("statusbar")) == QLatin1String("on");
+}
+
+// C2: certificate verification is off by default — the phone's OpenSSL 1.0
+// may not have the modern chain; the user can turn it on in Settings.
+static bool loadVerifyTls()
+{
+    return settingsValue(QLatin1String("verifyTls")) == QLatin1String("on");
 }
 HaClient::HaClient(QObject *parent)
     : QObject(parent)
@@ -108,6 +115,7 @@ HaClient::HaClient(QObject *parent)
     , m_root(0)
     , m_aboutSheet(0)
     , m_statusBarVisible(loadStatusBarVisible())
+    , m_verifyTls(loadVerifyTls())
     , m_pane(0)
     , m_dashTabMapper(0)
     , m_todoTabMapper(0)
@@ -180,6 +188,25 @@ void HaClient::toggleStatusBar()
         action->setProperty("title", m_statusBarVisible
                             ? QVariant(QString::fromLatin1("Hide status bar"))
                             : QVariant(QString::fromLatin1("Show status bar")));
+}
+
+void HaClient::setVerifyTls(bool on)
+{
+    if (m_verifyTls == on)
+        return;
+    m_verifyTls = on;
+    settingsSetValue(QLatin1String("verifyTls"),
+                     on ? QLatin1String("on") : QLatin1String("off"));
+    emit verifyTlsChanged();
+}
+
+// C2: the Settings sheet opens from the swipe-down menu
+void HaClient::openSettings()
+{
+    if (!m_root)
+        return;
+    if (QObject *sheet = m_root->findChild<QObject *>("settingsSheet"))
+        QMetaObject::invokeMethod(sheet, "open");
 }
 
 void HaClient::showAbout()
@@ -268,11 +295,10 @@ static bool parseCredsFile(const QString &path, QString *url, QString *token)
 
 void HaClient::saveCreds()
 {
-    QFile file(credsStorePath());
-    if (file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-        file.write(QString::fromLatin1("url: %1\ntoken: %2\n")
-                   .arg(m_url, m_token).toUtf8());
-    }
+    // C15: atomically, owner-only permissions (the file holds the token)
+    Dash::writeFileAtomic(credsStorePath(),
+                          QString::fromLatin1("url: %1\ntoken: %2\n")
+                          .arg(m_url, m_token).toUtf8());
 }
 
 void HaClient::dropCreds()
@@ -788,9 +814,10 @@ void HaClient::refresh()
 
 void HaClient::sslIgnore(QNetworkReply *reply)
 {
-    // The user's own server; the phone's OpenSSL 1.0 may not have the modern
-    // chain. Don't do this for third-party hosts.
-    reply->ignoreSslErrors();
+    // C2: trust-any is the default (the phone's OpenSSL 1.0 may not have the
+    // modern chain); the Settings toggle switches real verification on.
+    if (!m_verifyTls)
+        reply->ignoreSslErrors();
 }
 
 // C6: abort the reply after ms of silence; the caller's finished handler

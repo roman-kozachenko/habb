@@ -29,6 +29,9 @@ static void createAppMenu(HaClient *ha, QObject *parent)
     ActionItem *about = ActionItem::create()
             .title("About").imageSource(QUrl("asset:///images/information.png"))
             .parent(parent);
+    ActionItem *settings = ActionItem::create()
+            .title("Settings").imageSource(QUrl("asset:///images/gear.png"))
+            .parent(parent);
     ActionItem *statusBar = ActionItem::create()
             .title(ha->statusBarVisible() ? "Hide status bar" : "Show status bar")
             .imageSource(QUrl("asset:///images/reload.png"))
@@ -40,12 +43,14 @@ static void createAppMenu(HaClient *ha, QObject *parent)
     QObject::connect(reload, SIGNAL(triggered()), ha, SLOT(refresh()));
     QObject::connect(reload, SIGNAL(triggered()), ha, SLOT(reloadLayout()));
     QObject::connect(about, SIGNAL(triggered()), ha, SLOT(showAbout()));
+    QObject::connect(settings, SIGNAL(triggered()), ha, SLOT(openSettings()));
     QObject::connect(logout, SIGNAL(triggered()), ha, SLOT(logout()));
 
     Menu *menu = Menu::create().parent(parent);
     menu->addAction(reload);
     menu->addAction(statusBar);
     menu->addAction(about);
+    menu->addAction(settings);
     menu->addAction(logout);
     Application::instance()->setMenu(menu);
 }

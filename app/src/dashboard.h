@@ -79,6 +79,11 @@ QVariantMap entityCard(const QString &entityId, const QString &customName,
 // Trim, drop the trailing slash, require scheme://host. Empty when unusable.
 QString normalizeBaseUrl(const QString &url);
 
+// C15: write data to path atomically (temp file in the same directory +
+// rename over the target) with owner-only permissions (0600). Returns false
+// when the file could not be written; the previous contents survive.
+bool writeFileAtomic(const QString &path, const QByteArray &data);
+
 // --- lovelace config -> sections (runtime fetch, replaces the build-time
 //     dashboards.json; mirrors scripts/fetch-dashboards.py) ------------------
 

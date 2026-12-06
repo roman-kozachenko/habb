@@ -10,6 +10,9 @@
 #include <QList>
 #include <QString>
 #include <QVariantMap>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
 #include <cstdio>
 #include <fstream>
 #include <vector>
@@ -263,6 +266,47 @@ static void test_domains()
     check("icons: non-empty for known domains",
           !iconFor("light").isEmpty() && !iconFor("weather").isEmpty()
           && !iconFor("unknown").isEmpty());
+}
+
+// C15: atomic credential-style writes: contents correct, old contents
+// replaced, permissions owner-only, no .tmp left, failures keep the old file.
+static void test_write_file_atomic()
+{
+    std::printf("writeFileAtomic:\n");
+    const QString dir = QDir::tempPath() + "/habb-test-atomic";
+    QDir().mkpath(dir);
+    const QString path = dir + "/creds";
+
+    check("first write", Dash::writeFileAtomic(path, "url: a\ntoken: 1\n"));
+    {
+        QFile f(path);
+        f.open(QIODevice::ReadOnly);
+        check("contents", QString::fromUtf8(f.readAll())
+              == QString::fromUtf8("url: a\ntoken: 1\n"));
+    }
+    {
+        const QFile::Permissions p = QFileInfo(path).permissions();
+        check("owner-only perms",
+              (p & QFile::ReadOwner) && (p & QFile::WriteOwner)
+              && !(p & QFile::ReadGroup) && !(p & QFile::WriteGroup)
+              && !(p & QFile::ReadOther) && !(p & QFile::WriteOther));
+    }
+    check("no .tmp left", !QFile::exists(path + ".tmp"));
+
+    check("second write", Dash::writeFileAtomic(path, "url: b\n"));
+    {
+        QFile f(path);
+        f.open(QIODevice::ReadOnly);
+        check("contents replaced", QString::fromUtf8(f.readAll())
+              == QString::fromUtf8("url: b\n"));
+    }
+
+    // failure: target in a missing directory
+    check("missing dir fails",
+          !Dash::writeFileAtomic(dir + "/no-such-dir/creds", "x"));
+
+    QFile::remove(path);
+    QDir().rmdir(dir); // Qt 4.8 QDir has no removeRecursively
 }
 
 static void test_normalizeBaseUrl()
@@ -960,6 +1004,7 @@ int main()
     test_todoRows();
     test_domains();
     test_normalizeBaseUrl();
+    test_write_file_atomic();
     test_flattenView();
     test_icon_assets();
     test_dashboard_headings();

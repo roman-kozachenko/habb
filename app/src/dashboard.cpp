@@ -1,5 +1,7 @@
 #include "dashboard.h"
 
+#include <QFile>
+
 
 namespace Dash {
 
@@ -577,6 +579,24 @@ QString normalizeBaseUrl(const QString &url)
     if (u.mid(sep + 3).contains(QLatin1String("://")))
         return QString();
     return u;
+}
+
+// C15: temp file in the same directory + rename, so a crash or a full disk
+// mid-write cannot leave a truncated credential file behind; the rename is
+// atomic on POSIX. Permissions are locked to the owner before the rename.
+bool writeFileAtomic(const QString &path, const QByteArray &data)
+{
+    const QString tmp = path + QLatin1String(".tmp");
+    {
+        QFile out(tmp);
+        if (!out.open(QIODevice::WriteOnly | QIODevice::Truncate))
+            return false;
+        out.setPermissions(QFile::ReadOwner | QFile::WriteOwner);
+        if (out.write(data) != data.size())
+            return false;
+    }
+    QFile::remove(path);
+    return QFile::rename(tmp, path);
 }
 
 // --- lovelace config flattening (mirrors scripts/fetch-dashboards.py) ------

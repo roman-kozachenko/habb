@@ -56,6 +56,9 @@ class HaClient : public QObject
     Q_PROPERTY(QString status READ status NOTIFY statusChanged)
     // the one-line "log" under the title bar; hidden by the swipe-down menu
     Q_PROPERTY(bool statusBarVisible READ statusBarVisible NOTIFY statusBarVisibleChanged)
+    // C2: verify the server TLS certificate (off = trust any certificate;
+    // the BB10 OpenSSL 1.0 chain may reject modern certs). Persisted.
+    Q_PROPERTY(bool verifyTls READ verifyTls WRITE setVerifyTls NOTIFY verifyTlsChanged)
     Q_PROPERTY(QString todoStatus READ todoStatus NOTIFY todoStatusChanged)
     // [{index, title, path}] for the picker sheet; filled from the cache at
     // startup and refreshed from the server by reloadLayout()
@@ -90,6 +93,8 @@ public:
     QString pipelineId() const { return m_pipelineId; }
     QString status() const;
     bool statusBarVisible() const { return m_statusBarVisible; }
+    bool verifyTls() const { return m_verifyTls; }
+    Q_SLOT void setVerifyTls(bool on);
     QString todoStatus() const;
     QVariantList dashboards() const;
     int dashboardIndex() const;
@@ -111,6 +116,8 @@ public:
     Q_SLOT void refresh(); // also the swipe-down menu (C++ connect)
     // flip statusBarVisible; also re-titles the menu action via sender()
     Q_SLOT void toggleStatusBar();
+    // open the settings sheet from the swipe-down menu
+    Q_SLOT void openSettings();
     // login flow: validates url+token against GET /api/ and saves them
     Q_INVOKABLE void login(const QString &url, const QString &token);
     Q_SLOT void logout();
@@ -165,6 +172,7 @@ public:
 signals:
     void statusChanged();
     void statusBarVisibleChanged();
+    void verifyTlsChanged();
     void todoStatusChanged();
     void dashboardChanged();
     void dashboardsChanged();
@@ -277,6 +285,7 @@ private:
     // About sheet, built in C++ on first showAbout()
     bb::cascades::Sheet *m_aboutSheet;
     bool m_statusBarVisible;
+    bool m_verifyTls;
     // the root pane; C++ builds the left menu tabs (dashboards + to-do lists)
     bb::cascades::TabbedPane *m_pane;
     QString m_selectedTodoList;
