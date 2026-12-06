@@ -11,6 +11,8 @@
 #include <QString>
 #include <QVariantMap>
 #include <cstdio>
+#include <fstream>
+#include <vector>
 
 #include "dashboard.h"
 #include "ws-framing.h"
@@ -383,19 +385,33 @@ void test_icon_assets()
 {
     // bundled mdi icons map to their asset, everything else to the HA logo
     check("dashboard icon", Dash::iconAssetForMdi("mdi:view-dashboard")
-          == "asset:///images/mdi/view-dashboard.svg");
+          == "asset:///images/mdi/view-dashboard.png");
     check("car icon", Dash::iconAssetForMdi("mdi:car-electric")
-          == "asset:///images/mdi/car-electric.svg");
+          == "asset:///images/mdi/car-electric.png");
     check("docker icon", Dash::iconAssetForMdi("mdi:docker")
-          == "asset:///images/mdi/docker.svg");
+          == "asset:///images/mdi/docker.png");
     check("map icon", Dash::iconAssetForMdi("mdi:map")
-          == "asset:///images/mdi/map.svg");
+          == "asset:///images/mdi/map.png");
     check("todo default icon", Dash::iconAssetForMdi("mdi:format-list-checks")
-          == "asset:///images/mdi/format-list-checks.svg");
+          == "asset:///images/mdi/format-list-checks.png");
     check("empty icon falls back", Dash::iconAssetForMdi("")
-          == "asset:///images/mdi/home-assistant.svg");
+          == "asset:///images/mdi/home-assistant.png");
     check("unknown icon falls back", Dash::iconAssetForMdi("mdi:some-new-icon")
-          == "asset:///images/mdi/home-assistant.svg");
+          == "asset:///images/mdi/home-assistant.png");
+
+    // every mapped asset must exist in the bundle and be a real, non-empty
+    // PNG (regression: a mapped name without the file renders nothing)
+    const char *names[] = { "view-dashboard.png", "car-electric.png",
+        "docker.png", "map.png", "format-list-checks.png", "home-assistant.png" };
+    for (int i = 0; i < (int)(sizeof(names) / sizeof(names[0])); ++i) {
+        const std::string path = std::string("app/assets/images/mdi/") + names[i];
+        std::ifstream f(path.c_str(), std::ios::binary);
+        char magic[8] = {0};
+        f.read(magic, 8);
+        const bool isPng = f.gcount() >= 8 && magic[0] == '\x89'
+                           && magic[1] == 'P' && magic[2] == 'N' && magic[3] == 'G';
+        check("icon asset exists + PNG magic", isPng, QString::fromStdString(path));
+    }
 }
 
 int main()

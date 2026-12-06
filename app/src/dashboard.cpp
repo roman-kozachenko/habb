@@ -17,16 +17,16 @@ QString iconAssetForMdi(const QString &mdi)
 {
     const QString prefix = QLatin1String("asset:///images/mdi/");
     if (mdi == QLatin1String("mdi:view-dashboard"))
-        return prefix + QLatin1String("view-dashboard.svg");
+        return prefix + QLatin1String("view-dashboard.png");
     if (mdi == QLatin1String("mdi:car-electric"))
-        return prefix + QLatin1String("car-electric.svg");
+        return prefix + QLatin1String("car-electric.png");
     if (mdi == QLatin1String("mdi:docker"))
-        return prefix + QLatin1String("docker.svg");
+        return prefix + QLatin1String("docker.png");
     if (mdi == QLatin1String("mdi:map"))
-        return prefix + QLatin1String("map.svg");
+        return prefix + QLatin1String("map.png");
     if (mdi.startsWith(QLatin1String("mdi:format-list-checks")))
-        return prefix + QLatin1String("format-list-checks.svg");
-    return prefix + QLatin1String("home-assistant.svg");
+        return prefix + QLatin1String("format-list-checks.png");
+    return prefix + QLatin1String("home-assistant.png");
 }
 
 QString iconFor(const QString &domain)
