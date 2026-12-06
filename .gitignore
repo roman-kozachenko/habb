@@ -5,6 +5,8 @@ app/moc/
 app/app/
 app/assets/.assets.index
 
+app/src/version.h
+
 # credentials and the fetched dashboard layout are local only
 app/assets/creds.yaml
 app/assets/dashboards.json

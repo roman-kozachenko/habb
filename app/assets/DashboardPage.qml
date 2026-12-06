@@ -249,6 +249,13 @@ Page {
                     }
                 },
                 ActionItem {
+                    title: "About"
+                    ActionBar.placement: ActionBarPlacement.InOverflow
+                    onTriggered: {
+                        ha.showAbout();
+                    }
+                },
+                ActionItem {
                     title: "Log out"
                     ActionBar.placement: ActionBarPlacement.InOverflow
                     onTriggered: {

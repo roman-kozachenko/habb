@@ -9,13 +9,21 @@
 #include <QDebug>
 #include <QNetworkRequest>
 
+#include <bb/cascades/Container>
+#include <bb/cascades/Label>
 #include <bb/cascades/Page>
+#include <bb/cascades/Sheet>
+#include <bb/cascades/TitleBar>
+#include <bb/cascades/ActionItem>
+#include <bb/cascades/SystemDefaults>
 #include <bb/cascades/Tab>
 #include <bb/cascades/TabbedPane>
 #include <bb/cascades/QmlDocument>
 #include <bb/data/JsonDataAccess>
 
 #include <QSignalMapper>
+
+#include "version.h"
 
 using namespace bb::cascades;
 using bb::data::JsonDataAccess;
@@ -37,6 +45,7 @@ HaClient::HaClient(QObject *parent)
     , m_wsPending(0)
     , m_loggedIn(false)
     , m_root(0)
+    , m_aboutSheet(0)
     , m_pane(0)
     , m_dashTabMapper(0)
     , m_todoTabMapper(0)
@@ -78,6 +87,46 @@ QString HaClient::dashboardTitle() const
     if (m_dashboardIndex >= 0 && m_dashboardIndex < dash.size())
         return Dash::firstViewTitle(dash.at(m_dashboardIndex).toMap());
     return QLatin1String("HABB");
+}
+
+QString HaClient::appVersion() const
+{
+    return QString::fromLatin1(HABB_VERSION);
+}
+
+void HaClient::showAbout()
+{
+    if (!m_aboutSheet) {
+        m_aboutSheet = Sheet::create().parent(this);
+        Page *page = Page::create();
+        TitleBar *bar = TitleBar::create()
+                .title(QString::fromLatin1("About"));
+        ActionItem *close = ActionItem::create().title("Close");
+        QObject::connect(close, SIGNAL(triggered()), m_aboutSheet, SLOT(close()));
+        bar->setDismissAction(close);
+        page->setTitleBar(bar);
+
+        Container *box = Container::create()
+                .top(24).left(24).right(24)
+                .horizontal(HorizontalAlignment::Fill);
+        Label *name = Label::create().text("HABB");
+        name->textStyle()->setBase(SystemDefaults::TextStyles::bigText());
+        name->textStyle()->setFontWeight(FontWeight::Bold);
+        Label *ver = Label::create()
+                .text(QString::fromLatin1("version ") + appVersion());
+        Label *desc = Label::create()
+                .text("Home Assistant client for BlackBerry 10");
+        desc->textStyle()->setColor(Color::Gray);
+        Label *url = Label::create().text("server: " + m_url);
+        url->textStyle()->setColor(Color::Gray);
+        box->add(name);
+        box->add(ver);
+        box->add(desc);
+        box->add(url);
+        page->setContent(box);
+        m_aboutSheet->setContent(page);
+    }
+    m_aboutSheet->open();
 }
 
 QString HaClient::todoListTitle() const

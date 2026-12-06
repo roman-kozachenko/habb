@@ -29,6 +29,8 @@ class Page;
  * - To-do tab: lists and items via the todo/* services (REST), list creation
  *   via the local_todo config flow.
  */
+namespace bb { namespace cascades { class Sheet; } }
+
 class HaClient : public QObject
 {
     Q_OBJECT
@@ -42,6 +44,8 @@ class HaClient : public QObject
     Q_PROPERTY(QVariantList dashboards READ dashboards NOTIFY dashboardsChanged)
     Q_PROPERTY(int dashboardIndex READ dashboardIndex NOTIFY dashboardChanged)
     Q_PROPERTY(QString dashboardTitle READ dashboardTitle NOTIFY dashboardChanged)
+    // app version from bar-descriptor + build id (build.sh -> version.h)
+    Q_PROPERTY(QString appVersion READ appVersion CONSTANT)
     // selected to-do list (the left menu opens one list per tab)
     Q_PROPERTY(QString currentTodoListId READ currentTodoListId NOTIFY todoSelectionChanged)
     Q_PROPERTY(QString todoListTitle READ todoListTitle NOTIFY todoSelectionChanged)
@@ -62,6 +66,7 @@ public:
     QVariantList dashboards() const;
     int dashboardIndex() const;
     QString dashboardTitle() const;
+    QString appVersion() const;
     QVariantList todoLists() const;
     QString currentTodoListId() const { return m_selectedTodoList; }
     QString todoListTitle() const;
@@ -95,6 +100,7 @@ public:
     // called from main() with the root QML object so C++ can open/close the
     // login sheet when the logged-in state changes
     Q_INVOKABLE void attachRoot(QObject *root);
+    Q_INVOKABLE void showAbout();
 
 signals:
     void statusChanged();
@@ -181,6 +187,8 @@ private:
 
     // root QML object, set by attachRoot(); used to open/close the login sheet
     QObject *m_root;
+    // About sheet, built in C++ on first showAbout()
+    bb::cascades::Sheet *m_aboutSheet;
     // the root pane; C++ builds the left menu tabs (dashboards + to-do lists)
     bb::cascades::TabbedPane *m_pane;
     QString m_selectedTodoList;

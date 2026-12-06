@@ -58,14 +58,28 @@ docker run --rm -v "$ROOT:/src" -w /src "$IMAGE" bash -c '
 # the packager reads the build id from this file and raises it on every package
 [ -f "$ROOT/build/buildid.txt" ] || echo 1 >"$ROOT/build/buildid.txt"
 
+# version.h: <versionNumber>.<buildId>, shown in the About sheet. habb.o is
+# removed so make always recompiles it with the fresh id.
+VER=$(sed -n 's/.*<versionNumber>\([^<]*\)<.*/\1/p' "$ROOT/app/bar-descriptor.xml")
+BID=$(cat "$ROOT/build/buildid.txt")
+printf '#define HABB_VERSION "%s.%s"\n' "$VER" "$BID" >"$ROOT/app/src/version.h"
+
 echo "== qmake + make + package =="
 docker run --rm -v "$ROOT:/src" -w /src "$IMAGE" bash -c '
 	source /root/bbndk/bbndk-env_10_3_1_995.sh >/dev/null
 	set -eu
 	mkdir -p build/ui
+	rm -f build/ui/obj/habb.o # always recompile with the fresh build id
 	(cd build/ui && qmake -spec blackberry-armv7le-qcc CONFIG+=device ../../app/habb.pro && make -j"$(nproc)")
 	cd app && blackberry-nativepackager -package ../build/habb.bar -buildIdFile ../build/buildid.txt \
 		bar-descriptor.xml -configuration Device-Release
 	rm -f assets/.assets.index
 '
+PKGVER=$(unzip -p "$ROOT/build/habb.bar" META-INF/MANIFEST.MF | sed -n 's/^Package-Version: //p')
+HDRVER=$(sed -n 's/^#define HABB_VERSION "\(.*\)"$/\1/p' "$ROOT/app/src/version.h")
+if [ "$PKGVER" != "$HDRVER" ]; then
+	echo "build.sh: version mismatch: bar=$PKGVER version.h=$HDRVER" >&2
+	exit 1
+fi
+echo "version ok: $PKGVER"
 unzip -p "$ROOT/build/habb.bar" META-INF/MANIFEST.MF | grep -E '^Package-(Id|Version):'
