@@ -132,17 +132,24 @@ Page {
                                     gestureHandlers: [
                                         TapHandler {
                                             onTapped: {
-                                                if (!ListItemData.e
-                                                        || !ListItemData.e.toggleable)
+                                                if (!ListItemData.e)
                                                     return;
-                                                if (ListItemData.e.domain == "light"
+                                                var d = ListItemData.e.domain;
+                                                if (d == "light"
+                                                        && ListItemData.e.toggleable
                                                         && ListItemData.e.state != "unavailable") {
                                                     entityRow.client.openLightDetail(
                                                                 ListItemData.e);
-                                                } else {
+                                                } else if (d == "climate"
+                                                        || d == "media_player"
+                                                        || d == "vacuum") {
+                                                    // step 5: shared detail page
+                                                    entityRow.client.openDetail(
+                                                                ListItemData.e);
+                                                } else if (ListItemData.e.toggleable) {
                                                     entityRow.client.toggleCard(
                                                                 ListItemData.e.entity_id,
-                                                                ListItemData.e.domain,
+                                                                d,
                                                                 ListItemData.e.state != "on");
                                                 }
                                             }

@@ -994,6 +994,9 @@ void HaClient::onStatesReply()
     const int before = m_rows.size();
     m_rows = Dash::buildRows(m_sections, m_states);
     syncModel(m_model, m_rows, m_rows.size() == before);
+    // the detail page shows the live card, not the snapshot from openDetail
+    if (!m_detailEntityId.isEmpty())
+        emit detailCardChanged();
     setStatus(QString::fromLatin1("%1 entities").arg(all.size()));
     qDebug() << "habb: states reply:" << all.size() << "entities,"
              << m_todoEntities.size() << "todo lists, pending"
@@ -1170,6 +1173,146 @@ void HaClient::sendLightCommand()
     m_states[entityId][QLatin1String("attributes")] = attrs;
     m_rows = Dash::buildRows(m_sections, m_states);
     syncModel(m_model, m_rows, true);
+}
+
+// --- step 5: shared detail page (climate / media_player / vacuum) -----------
+
+QVariantMap HaClient::detailCard() const
+{
+    if (m_detailEntityId.isEmpty())
+        return QVariantMap();
+    return Dash::entityCard(m_detailEntityId, QString(), m_states);
+}
+
+// Push the detail page for climate / media_player / vacuum (Dash::
+// detailPageDomain). The page object is created once and reused — the same
+// contract as the light page: the NavigationPane pops it natively, the client
+// never pops or deletes it, the stack is checked before pushing.
+void HaClient::openDetail(const QVariantMap &card)
+{
+    const QString entityId = card.value(QLatin1String("entity_id")).toString();
+    if (Dash::detailPageDomain(card.value(QLatin1String("domain")).toString())
+            .isEmpty())
+        return;
+    m_detailEntityId = entityId;
+    emit detailCardChanged();
+
+    Tab *tab = m_pane ? m_pane->activeTab() : 0;
+    NavigationPane *nav = tab ? qobject_cast<NavigationPane *>(tab->content()) : 0;
+    if (!nav) {
+        qDebug() << "habb: openDetail: no NavigationPane on the active tab";
+        return;
+    }
+    if (!m_detailPage) {
+        m_detailPage = makePage("asset:///entity_detail.qml");
+        if (!m_detailPage)
+            return;
+    }
+    bool onStack = false;
+    for (int i = 0; i < nav->count(); ++i) {
+        if (nav->at(i) == m_detailPage.data()) {
+            onStack = true;
+            break;
+        }
+    }
+    if (!onStack)
+        nav->push(m_detailPage);
+    rebuildDetailMenus();
+}
+
+// Generic service call from the detail page (and tap-to-run for scene /
+// script / button rows). The reply handler refreshes the states.
+void HaClient::service(const QString &domain, const QString &service,
+                       const QVariantMap &payload)
+{
+    if (domain.isEmpty() || service.isEmpty())
+        return;
+    callService(domain, service, payload, SLOT(onServiceReply()));
+    setStatus(QLatin1String("... ") + service);
+}
+
+// DropDowns on the detail page: hvac mode (climate), source (media_player),
+// fan speed (vacuum). Filled from the current card's attributes; the current
+// state/attribute is preselected. C++-built because DropDown has no
+// addOption() in this QML runtime (the pipeline menu uses the same pattern).
+void HaClient::rebuildDetailMenus()
+{
+    Page *page = m_detailPage.data();
+    if (!page)
+        return;
+    const QVariantMap card = detailCard();
+    if (card.isEmpty())
+        return;
+    const QString domain = card.value(QLatin1String("domain")).toString();
+    QString key;
+    QString ddName;
+    if (domain == QLatin1String("climate")) {
+        key = QLatin1String("hvac_modes");
+        ddName = QLatin1String("hvacModeDropDown");
+    } else if (domain == QLatin1String("media_player")) {
+        key = QLatin1String("source_list");
+        ddName = QLatin1String("sourceDropDown");
+    } else if (domain == QLatin1String("vacuum")) {
+        key = QLatin1String("fan_speed_list");
+        ddName = QLatin1String("fanSpeedDropDown");
+    }
+    if (key.isEmpty())
+        return;
+    DropDown *dd = page->findChild<DropDown *>(ddName);
+    if (!dd)
+        return;
+    const QVariantList options = Dash::attrStringList(card, key);
+    const QVariantMap attrs = card.value(QLatin1String("attributes")).toMap();
+    const QString current = domain == QLatin1String("vacuum")
+            ? attrs.value(QLatin1String("fan_speed")).toString()
+            : (domain == QLatin1String("media_player")
+               ? attrs.value(QLatin1String("source")).toString()
+               : card.value(QLatin1String("state")).toString());
+    // rebuild: disconnect first so setSelectedIndex does not fire commands
+    QObject::disconnect(dd, SIGNAL(selectedIndexChanged(int)),
+                        this, SLOT(onDetailOptionSelected()));
+    dd->removeAll();
+    int selected = -1;
+    for (int i = 0; i < options.size(); ++i) {
+        const QString text = options.at(i).toString();
+        Option *option = Option::create().text(text).parent(dd);
+        dd->add(option);
+        if (text == current)
+            selected = i;
+    }
+    if (selected >= 0)
+        dd->setSelectedIndex(selected);
+    connect(dd, SIGNAL(selectedIndexChanged(int)),
+            this, SLOT(onDetailOptionSelected()));
+}
+
+// A detail DropDown selection changed: map the DropDown back to its
+// domain/service through the objectName.
+void HaClient::onDetailOptionSelected()
+{
+    DropDown *dd = qobject_cast<DropDown *>(sender());
+    if (!dd || m_detailEntityId.isEmpty())
+        return;
+    const QString name = dd->objectName();
+    const QString value = dd->selectedOption()
+            ? dd->selectedOption()->text() : QString();
+    const QString entityId = m_detailEntityId;
+    if (name == QLatin1String("hvacModeDropDown")) {
+        QVariantMap payload;
+        payload[QLatin1String("entity_id")] = entityId;
+        payload[QLatin1String("hvac_mode")] = value;
+        service(QLatin1String("climate"), QLatin1String("set_hvac_mode"), payload);
+    } else if (name == QLatin1String("sourceDropDown")) {
+        QVariantMap payload;
+        payload[QLatin1String("entity_id")] = entityId;
+        payload[QLatin1String("source")] = value;
+        service(QLatin1String("media_player"), QLatin1String("select_source"), payload);
+    } else if (name == QLatin1String("fanSpeedDropDown")) {
+        QVariantMap payload;
+        payload[QLatin1String("entity_id")] = entityId;
+        payload[QLatin1String("fan_speed")] = value;
+        service(QLatin1String("vacuum"), QLatin1String("set_fan_speed"), payload);
+    }
 }
 
 // --- to-do ------------------------------------------------------------------

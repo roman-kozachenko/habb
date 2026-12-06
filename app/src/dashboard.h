@@ -71,6 +71,20 @@ int brightnessPercent(const QVariantMap &card);
 // full attributes are kept in the states cache.
 QSet<QString> wantedEntities(const QVariantList &dashboards);
 
+// --- step 5: detail pages --------------------------------------------------
+
+// domains whose row tap opens the shared detail page (entity_detail.qml);
+// empty for everything else (lights use their own brightness page)
+QString detailPageDomain(const QString &domain);
+
+// climate: temperature step (attributes target_temp_step, default 0.5,
+// never below 0.1)
+double climateStep(const QVariantMap &card);
+
+// step-5 dropdowns (hvac_modes, source_list, fan_speed_list): the attribute
+// as a clean QVariantList of strings
+QVariantList attrStringList(const QVariantMap &card, const QString &key);
+
 QVariantMap entityCard(const QString &entityId, const QString &customName,
                        const QHash<QString, QVariantMap> &states);
 

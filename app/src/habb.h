@@ -77,6 +77,9 @@ class HaClient : public QObject
     // keeps a stale binding
     Q_PROPERTY(QVariantMap lightCard READ lightCard NOTIFY lightCardChanged)
     Q_PROPERTY(int lightBrightness READ lightBrightness NOTIFY lightBrightnessChanged)
+    // step 5: the entity shown on the shared detail page (climate,
+    // media_player, vacuum); rebuilt from m_states, so it follows refreshes
+    Q_PROPERTY(QVariantMap detailCard READ detailCard NOTIFY detailCardChanged)
     // login flow
     Q_PROPERTY(bool loggedIn READ loggedIn NOTIFY loggedInChanged)
     Q_PROPERTY(QString loginError READ loginError NOTIFY loginErrorChanged)
@@ -105,6 +108,7 @@ public:
     QString todoListTitle() const;
     QVariantMap lightCard() const { return m_lightCard; }
     int lightBrightness() const { return m_lightBrightness; }
+    QVariantMap detailCard() const;
     bool loggedIn() const { return m_loggedIn; }
     QString loginError() const { return m_loginError; }
     QString loginUrl() const { return m_lastUrl; } // prefill for the login form
@@ -132,6 +136,11 @@ public:
     // setLightBrightness debounces the slider and sends turn_on{brightness_pct}
     // / turn_off at 0 %
     Q_INVOKABLE void openLightDetail(const QVariantMap &card);
+    // step 5: push the shared detail page for climate/media_player/vacuum
+    Q_INVOKABLE void openDetail(const QVariantMap &card);
+    // generic service call from the detail page QML (+ scene/script tap)
+    Q_INVOKABLE void service(const QString &domain, const QString &service,
+                             const QVariantMap &payload);
     // pop the light page (its title bar back button)
     Q_INVOKABLE void closeLightDetail();
     Q_INVOKABLE void setLightBrightness(int pct);
@@ -182,6 +191,7 @@ signals:
     void loginErrorChanged();
     void lightCardChanged();
     void lightBrightnessChanged();
+    void detailCardChanged();
     void assistBusyChanged();
     void pipelinesChanged();
 
@@ -194,6 +204,10 @@ private slots:
     void onFlowFinishReply();
     void onLoginReply();       // GET /api/ result of login()
     void sendLightCommand();   // 5.2: debounced brightness command
+    // step 5: refill the detail page's DropDowns from the current card
+    void rebuildDetailMenus();
+    // one handler for all detail DropDowns: sender() tells which one
+    void onDetailOptionSelected();
     void fetchPipelines();     // one-shot ws: assist_pipeline/pipeline/list
     void onPipelineWsOpened();
     void onPipelineWsMessage(const QString &json);
@@ -304,6 +318,8 @@ private:
     int m_pendingLightPct;      // last slider value, sent after the debounce
     class QTimer *m_lightDebounce;
     QPointer<bb::cascades::Page> m_lightPage; // rebuilt per open
+    QPointer<bb::cascades::Page> m_detailPage; // step 5: reused like the light page
+    QString m_detailEntityId;
 
     bool m_loggedIn;
     QString m_loginError;

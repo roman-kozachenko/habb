@@ -309,6 +309,41 @@ static void test_write_file_atomic()
     QDir().rmdir(dir); // Qt 4.8 QDir has no removeRecursively
 }
 
+// step 5: shared detail page routing and climate helpers
+static void test_detail_domains()
+{
+    std::printf("detailPageDomain/climateStep/attrStringList:\n");
+    check("climate routes", Dash::detailPageDomain("climate") == "climate");
+    check("media_player routes",
+          Dash::detailPageDomain("media_player") == "media_player");
+    check("vacuum routes", Dash::detailPageDomain("vacuum") == "vacuum");
+    check("light does not route", Dash::detailPageDomain("light").isEmpty());
+    check("sensor does not route", Dash::detailPageDomain("sensor").isEmpty());
+
+    QVariantMap attrs;
+    attrs["target_temp_step"] = 0.5;
+    QVariantMap card;
+    card["attributes"] = QVariant(attrs);
+    check("step from attributes", Dash::climateStep(card) == 0.5);
+    attrs["target_temp_step"] = 1;
+    card["attributes"] = QVariant(attrs);
+    check("integer step", Dash::climateStep(card) == 1.0);
+    attrs.remove("target_temp_step");
+    card["attributes"] = QVariant(attrs);
+    check("default step 0.5", Dash::climateStep(card) == 0.5);
+    attrs["target_temp_step"] = 0.01; // absurdly fine: clamped
+    card["attributes"] = QVariant(attrs);
+    check("tiny step clamped", Dash::climateStep(card) == 0.5);
+
+    attrs["hvac_modes"] = QVariantList() << "off" << "heat";
+    attrs["junk"] = 1; // non-string entries are dropped
+    card["attributes"] = QVariant(attrs);
+    const QVariantList modes = Dash::attrStringList(card, "hvac_modes");
+    check("attr list strings", modes.size() == 2 && modes.at(0) == "off"
+          && modes.at(1) == "heat");
+    check("attr list missing key", Dash::attrStringList(card, "nope").isEmpty());
+}
+
 static void test_normalizeBaseUrl()
 {
     std::printf("normalizeBaseUrl:\n");
@@ -1003,6 +1038,7 @@ int main()
     test_applyStates();
     test_todoRows();
     test_domains();
+    test_detail_domains();
     test_normalizeBaseUrl();
     test_write_file_atomic();
     test_flattenView();

@@ -599,6 +599,38 @@ bool writeFileAtomic(const QString &path, const QByteArray &data)
     return QFile::rename(tmp, path);
 }
 
+// --- step 5: detail pages --------------------------------------------------
+
+QString detailPageDomain(const QString &domain)
+{
+    if (domain == QLatin1String("climate")
+            || domain == QLatin1String("media_player")
+            || domain == QLatin1String("vacuum"))
+        return domain;
+    return QString();
+}
+
+double climateStep(const QVariantMap &card)
+{
+    const QVariant step = card.value(QLatin1String("attributes")).toMap()
+            .value(QLatin1String("target_temp_step"));
+    bool ok = false;
+    const double v = step.toDouble(&ok);
+    if (ok && v >= 0.1)
+        return v;
+    return 0.5;
+}
+
+QVariantList attrStringList(const QVariantMap &card, const QString &key)
+{
+    QVariantList out;
+    const QVariantList list = card.value(QLatin1String("attributes")).toMap()
+            .value(key).toList();
+    for (int i = 0; i < list.size(); ++i)
+        out.append(list.at(i).toString());
+    return out;
+}
+
 // --- lovelace config flattening (mirrors scripts/fetch-dashboards.py) ------
 
 QList<QPair<QString, QString> > cardEntities(const QVariantMap &card)
