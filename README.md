@@ -99,11 +99,26 @@ with `V3ROOT_KEY=`).
 - New to-do lists are created through the HA config-flow REST API
   (`local_todo`, field `todo_list_name`) — no websocket needed.
 
-## Provenance / licences
+## Licence
 
-The build/install pattern (shared-library Cascades app, nativepackager flags,
-root PPS installer) comes from [Tengram](https://github.com/zsavajji/tengram)
-(GPLv3); the borrowed parts are the bar-descriptor skeleton, the `.pro` header
-lines, the exported `main()` shape and the packaging/install flow, minimised
-and rewritten for this project. The BlackBerry SDK licence applies to the NDK
-inside the Docker image.
+habb is licensed under the [MIT licence](LICENSE).
+
+Provenance: the project was built following [Tengram](https://github.com/zsavajji/tengram)
+as a working reference for the BB10 toolchain. All Tengram files were diffed
+against this repository before licensing: no lines are copied. What habb takes
+from it are ideas and uncopyrightable boilerplate only — the *pattern* of a
+Cascades app built as a shared library loaded by the BB10 launcher, the standard
+tool invocations (`qmake -spec blackberry-armv7le-qcc`, `blackberry-nativepackager
+-package … -buildIdFile …`), the bar-descriptor element skeleton dictated by the
+.bar format, and the standard Cascades `main()` shape. All logic, QML, C++ code
+and scripts are original work.
+
+Third-party assets and components:
+
+- Entity icons are from [Material Design Icons](https://pictogrammers.com/library/mdi/)
+  (Pictogrammers Free License, Apache-2.0 based) — converted to PNG for the phone.
+- The app icon resembles the [Home Assistant](https://www.home-assistant.io/)
+  logo; the HA brand assets are CC BY-NC-SA 4.0 — fine for this private hobby
+  app, replace it before any non-personal distribution.
+- The BlackBerry NDK inside the Docker build image is subject to the BlackBerry
+  SDK licence (accepted when pulling the image).
