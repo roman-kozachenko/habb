@@ -17,9 +17,17 @@ A native BlackBerry 10 (Cascades 10.3, Qt 4.8) client for [Home Assistant](https
   Lights/switches/fans/input booleans are tap-to-toggle — the card turns
   orange when on, grey when off; sensors show their value and unit. Multiple
   dashboards supported, switchable from the right-hand menu.
+- **Live updates** — after login the app keeps one persistent websocket open
+  (`subscribe_events` for `state_changed`, ping every 30 s with a watchdog and
+  automatic reconnect with a 5–60 s backoff). State changes from anywhere
+  (another app, another user, automations) update the open dashboard cards in
+  place, without refetching and without moving the scroll position. Reload
+  (layout + statuses) is a single action in the dashboard picker.
 - **To-do tab** — all your to-do lists (helpers of the `local_todo` /
-  Shopping-list kind): tap an item to mark it done, long-press to edit or
-  delete, add items to any list, create new lists.
+  Shopping-list kind): tap an item to mark it done, tap the name to edit,
+  add items to any list (Enter adds one by one), create new lists. Items
+  carry a description and a due date + time (native date-time picker);
+  completed items are grouped under a "Completed (N)" heading.
 
 Built as a shared object the BB10 launcher loads (the same trick Tengram uses),
 packaged unsigned with `blackberry-nativepackager`, installed on a rooted phone
@@ -31,10 +39,13 @@ through the root PPS installer. No signing, no debug tokens, no Momentics.
 app/habb.pro              qmake project (TEMPLATE = lib, Cascades plugin)
 app/bar-descriptor.xml    package: uk.kozachenko.habb, Qnx/Cascades entry point
 app/src/main.cpp          exported main(): QmlDocument -> scene -> exec()
-app/src/habb.cpp/.h       HA REST client: states, card toggle, todo CRUD,
-                          new-list config flow; in-place row updates
+app/src/habb.cpp/.h       HA client: live websocket, states, card toggle,
+                          todo CRUD, new-list config flow, in-place updates
+app/src/haapi.cpp/.h      REST layer: manager, TLS policy, timeouts, helpers
+app/src/settings.cpp/.h   persisted creds + key:value flags (atomic, 600)
 app/src/dashboard.cpp/.h  pure QtCore view-model: dashboard.json + /api/states
                           -> flat row lists (headers, card pairs, todo rows)
+app/src/haws.cpp/.h       minimal websocket client (framing, host-tested)
 app/assets/main.qml       the whole UI: TabbedPane, card grid, sheets
 scripts/build.sh          tests -> qmake/make -> unsigned .bar
 scripts/install.sh        root PPS install over USB (ssh)
@@ -43,6 +54,8 @@ scripts/inspect-ha.py     dev tool: list dashboards / services / version
 scripts/probe-todo.py     dev tool: full todo lifecycle over REST
 tests/run-tests.py        host tests of the dashboard flattening + schema
 tests/test_dashboard.cpp  host tests of the view-model (rows, updates, todo)
+tests/test_settings.cpp   host tests of the creds/flags store
+tests/test_qml_static.py  static QML checks (banned constructs, assets)
 Dockerfile.tests          build image: BB10 NDK + host Qt 4 for the C++ tests
 ```
 
