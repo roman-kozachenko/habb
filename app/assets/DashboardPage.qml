@@ -37,8 +37,6 @@ Page {
                                     bottomMargin: 6
                                     Container {
                                         preferredWidth: Infinity
-                                        // Cascades colors are #AARRGGBB (alpha first)
-                                        background: Color.create("#40808080")
                                         topPadding: 7
                                         bottomPadding: 7
                                         leftPadding: 10

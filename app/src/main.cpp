@@ -7,6 +7,9 @@
 #include <bb/cascades/Application>
 #include <bb/cascades/QmlDocument>
 
+#include <QDeclarativeContext>
+#include <QDeclarativeEngine>
+
 #include "habb.h"
 
 using namespace bb::cascades;
@@ -17,10 +20,16 @@ Q_DECL_EXPORT int main(int argc, char **argv)
 
     HaClient ha(&app);
 
+    // Publish the client on the ROOT context of the shared declarative
+    // engine: contexts derived from it all see it, including the isolated
+    // ListItemComponent delegate contexts (document-level context properties
+    // do not reach them).
+    QmlDocument::defaultDeclarativeEngine()->rootContext()
+            ->setContextProperty("ha", &ha);
+
     QmlDocument *qml = QmlDocument::create("asset:///main.qml").parent(&app);
     if (!qml || qml->hasErrors())
         return 1;
-    qml->setContextProperty("ha", &ha);
     AbstractPane *root = qml->createRootObject<AbstractPane>();
     if (!root)
         return 1;

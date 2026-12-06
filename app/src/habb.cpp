@@ -209,7 +209,6 @@ bb::cascades::Page *HaClient::makePage(const char *asset)
     QmlDocument *qml = QmlDocument::create(asset).parent(this);
     if (!qml || qml->hasErrors())
         return 0;
-    qml->setContextProperty("ha", this);
     Page *page = qml->createRootObject<Page>();
     return page;
 }
