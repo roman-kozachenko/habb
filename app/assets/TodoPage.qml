@@ -53,8 +53,8 @@ Page {
                                 Container {
                                     id: todoItem
                                     property variant client: ha
-                                    property variant editSheetRef: editSheet
-                                    property variant editFieldRef: editField
+                                    property variant itemSheetRef: itemSheet
+                                    property variant itemFieldRef: itemField
                                     visible: ListItemData.ItemType == "todoitem"
                                     preferredWidth: Infinity
                                     topPadding: 8
@@ -99,13 +99,13 @@ Page {
                                             ActionItem {
                                                 title: "Edit"
                                                 onTriggered: {
-                                                    todoItem.editSheetRef.targetItem = {
+                                                    todoItem.itemSheetRef.targetItem = {
                                                         "entity_id": ListItemData.entity_id,
                                                         "uid": ListItemData.uid
                                                     };
-                                                    todoItem.editFieldRef.text = ListItemData.summary
+                                                    todoItem.itemFieldRef.text = ListItemData.summary
                                                                      ? ListItemData.summary : "";
-                                                    todoItem.editSheetRef.open();
+                                                    todoItem.itemSheetRef.open();
                                                 }
                                             }
                                             ActionItem {
@@ -128,8 +128,9 @@ Page {
                     title: "Add item"
                     ActionBar.placement: ActionBarPlacement.InOverflow
                     onTriggered: {
-                        addItemField.text = "";
-                        addItemSheet.open();
+                        itemSheet.targetItem = null;
+                        itemField.text = "";
+                        itemSheet.open();
                     }
                 },
                 ActionItem {
@@ -157,25 +158,43 @@ Page {
             ]
         
     attachedObjects: [
+        // ---- add / edit item -------------------------------------------
+        // Add mode: Enter (or "Add") appends the item and keeps the sheet
+        // open, so a whole shopping list can be typed in one go.
+        // Edit mode (targetItem set): "Save"/Enter renames and closes.
         Sheet {
-            id: addItemSheet
+            id: itemSheet
+            property variant targetItem: null
+
+            function submit() {
+                if (itemField.text.length == 0)
+                    return;
+                if (itemSheet.targetItem) {
+                    ha.todoRename(itemSheet.targetItem.entity_id,
+                                  itemSheet.targetItem.uid, itemField.text);
+                    itemSheet.targetItem = null;
+                    itemSheet.close();
+                } else {
+                    ha.todoAddItem(ha.currentTodoListId, itemField.text);
+                    itemField.text = ""; // ready for the next item
+                    itemField.requestFocus();
+                }
+            }
+
             Page {
                 titleBar: TitleBar {
-                    title: "Add item"
+                    title: itemSheet.targetItem ? "Edit item" : "Add items"
                     dismissAction: ActionItem {
-                        title: "Cancel"
+                        title: "Close"
                         onTriggered: {
-                            addItemSheet.close();
+                            itemSheet.targetItem = null;
+                            itemSheet.close();
                         }
                     }
                     acceptAction: ActionItem {
-                        title: "Add"
+                        title: itemSheet.targetItem ? "Save" : "Add"
                         onTriggered: {
-                            if (addItemField.text.length > 0) {
-                                ha.todoAddItem(ha.currentTodoListId, addItemField.text);
-                                addItemField.text = "";
-                                addItemSheet.close();
-                            }
+                            itemSheet.submit();
                         }
                     }
                 }
@@ -184,61 +203,23 @@ Page {
                     leftPadding: 20
                     rightPadding: 20
                     Label {
-                        text: "to: " + ha.todoListTitle
+                        text: itemSheet.targetItem
+                              ? "rename item" : "to: " + ha.todoListTitle
+                              + "  (enter adds one by one)"
                         textStyle.base: SystemDefaults.TextStyles.BodyText
                         textStyle.color: Color.Gray
                     }
                     TextField {
-                        id: addItemField
+                        id: itemField
                         hintText: "new item"
-                    }
-                }
-            }
-        },
-
-        Sheet {
-            id: editSheet
-            property variant targetItem: null
-            Page {
-                titleBar: TitleBar {
-                    title: "Edit item"
-                    dismissAction: ActionItem {
-                        title: "Cancel"
-                        onTriggered: {
-                            editSheet.close();
-                        }
-                    }
-                    acceptAction: ActionItem {
-                        title: "Save"
-                        onTriggered: {
-                            if (editSheet.targetItem && editField.text.length > 0)
-                                ha.todoRename(editSheet.targetItem.entity_id,
-                                              editSheet.targetItem.uid, editField.text);
-                            editSheet.close();
+                        input {
+                            submitKey: SubmitKey.Submit
+                            onSubmitted: {
+                                itemSheet.submit();
+                            }
                         }
                     }
                 }
-                Container {
-                    topPadding: 20
-                    leftPadding: 20
-                    rightPadding: 20
-                    TextField {
-                        id: editField
-                        hintText: "item"
-                    }
-                }
-                actions: [
-                    ActionItem {
-                        title: "Delete item"
-                        ActionBar.placement: ActionBarPlacement.InOverflow
-                        onTriggered: {
-                            if (editSheet.targetItem)
-                                ha.todoDeleteItem(editSheet.targetItem.entity_id,
-                                                  editSheet.targetItem.uid);
-                            editSheet.close();
-                        }
-                    }
-                ]
             }
         },
         Sheet {
