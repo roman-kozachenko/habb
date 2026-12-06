@@ -33,6 +33,11 @@ Page {
             dataModel: ha.assistModel
             horizontalAlignment: HorizontalAlignment.Fill
             verticalAlignment: VerticalAlignment.Fill
+            // NB: without the quota the ListView takes the whole StackLayout
+            // column and the request field ends up off-screen
+            layoutProperties: StackLayoutProperties {
+                spaceQuota: 1
+            }
 
             listItemComponents: [
                 ListItemComponent {
