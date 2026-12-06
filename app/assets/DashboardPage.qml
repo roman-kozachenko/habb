@@ -87,21 +87,20 @@ Page {
                                         verticalAlignment: VerticalAlignment.Center
                                     }
 
-                                    // toggleable: native check control. NB: this
-                                    // runtime has no ToggleSwitch in QML (confirmed
-                                    // on device and in plugins.qmltypes)
-                                    CheckBox {
+                                    // toggleable: BB10 Clock-style pill switch.
+                                    // This runtime has no ToggleSwitch in QML
+                                    // (confirmed on device and in
+                                    // plugins.qmltypes), so we render a pair of
+                                    // pre-baked PNGs. Taps land on the row's
+                                    // TapHandler, which flips the entity.
+                                    ImageView {
                                         visible: ListItemData.e ? ListItemData.e.toggleable : false
-                                        checked: ListItemData.e ? ListItemData.e.state == "on" : false
-                                        onCheckedChanged: {
-                                            // guard: only send a command when the flip
-                                            // came from the user, not from the binding
-                                            if (!ListItemData.e)
-                                                return;
-                                            if ((checked ? "on" : "off") != ListItemData.e.state)
-                                                entityRow.client.toggleCard(ListItemData.e.entity_id,
-                                                                            ListItemData.e.domain, checked);
-                                        }
+                                        imageSource: (ListItemData.e && ListItemData.e.state == "on")
+                                                     ? "asset:///images/switch-on.png"
+                                                     : "asset:///images/switch-off.png"
+                                        preferredWidth: 96
+                                        preferredHeight: 56
+                                        verticalAlignment: VerticalAlignment.Center
                                     }
                                 }
 
