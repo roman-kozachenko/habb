@@ -297,7 +297,7 @@ private:
     // root QML object, set by attachRoot(); used to open/close the login sheet
     QObject *m_root;
     // About sheet, built in C++ on first showAbout()
-    bb::cascades::Sheet *m_aboutSheet;
+    QPointer<bb::cascades::Page> m_aboutPage; // reused, like the detail pages
     bool m_statusBarVisible;
     bool m_verifyTls;
     // the root pane; C++ builds the left menu tabs (dashboards + to-do lists)

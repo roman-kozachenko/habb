@@ -113,7 +113,7 @@ HaClient::HaClient(QObject *parent)
     , m_wsPending(0)
     , m_loggedIn(false)
     , m_root(0)
-    , m_aboutSheet(0)
+    , m_detailPage(0)
     , m_statusBarVisible(loadStatusBarVisible())
     , m_verifyTls(loadVerifyTls())
     , m_pane(0)
@@ -127,6 +127,7 @@ HaClient::HaClient(QObject *parent)
     , m_pipelineWs(0)
     , m_pipelineFetching(false)
     , m_assistTabIndex(-1)
+    , m_detailEntityId(QString())
 {
     qsrand(static_cast<uint>(QDateTime::currentMSecsSinceEpoch() & 0x7fffffff));
     connect(this, SIGNAL(dashboardsChanged()), this, SLOT(rebuildTabs()));
@@ -209,39 +210,30 @@ void HaClient::openSettings()
         QMetaObject::invokeMethod(sheet, "open");
 }
 
+// About: pushed on the active tab's NavigationPane like the entity detail
+// pages, so it gets the same native "<" back button (a Sheet has none).
 void HaClient::showAbout()
 {
-    if (!m_aboutSheet) {
-        m_aboutSheet = Sheet::create().parent(this);
-        Page *page = Page::create();
-        TitleBar *bar = TitleBar::create()
-                .title(QString::fromLatin1("About"));
-        ActionItem *close = ActionItem::create().title("Close");
-        QObject::connect(close, SIGNAL(triggered()), m_aboutSheet, SLOT(close()));
-        bar->setDismissAction(close);
-        page->setTitleBar(bar);
-
-        Container *box = Container::create()
-                .top(24).left(24).right(24)
-                .horizontal(HorizontalAlignment::Fill);
-        Label *name = Label::create().text("HABB");
-        name->textStyle()->setBase(SystemDefaults::TextStyles::bigText());
-        name->textStyle()->setFontWeight(FontWeight::Bold);
-        Label *ver = Label::create()
-                .text(QString::fromLatin1("version ") + appVersion());
-        Label *desc = Label::create()
-                .text("Home Assistant client for BlackBerry 10");
-        desc->textStyle()->setColor(Color::Gray);
-        Label *url = Label::create().text("server: " + m_url);
-        url->textStyle()->setColor(Color::Gray);
-        box->add(name);
-        box->add(ver);
-        box->add(desc);
-        box->add(url);
-        page->setContent(box);
-        m_aboutSheet->setContent(page);
+    Tab *tab = m_pane ? m_pane->activeTab() : 0;
+    NavigationPane *nav = tab ? qobject_cast<NavigationPane *>(tab->content()) : 0;
+    if (!nav) {
+        qDebug() << "habb: showAbout: no NavigationPane on the active tab";
+        return;
     }
-    m_aboutSheet->open();
+    if (!m_aboutPage) {
+        m_aboutPage = makePage("asset:///about.qml");
+        if (!m_aboutPage)
+            return;
+    }
+    bool onStack = false;
+    for (int i = 0; i < nav->count(); ++i) {
+        if (nav->at(i) == m_aboutPage.data()) {
+            onStack = true;
+            break;
+        }
+    }
+    if (!onStack)
+        nav->push(m_aboutPage);
 }
 
 QString HaClient::todoListTitle() const

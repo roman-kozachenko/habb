@@ -137,6 +137,56 @@ Page {
                 visible: attrs.source_list != undefined
                 topMargin: 40
             }
+
+            // transport: a button row inside the section (ActionItem in the
+            // action bar has no visible property in this Cascades runtime,
+            // device slog2: "Cannot assign to non-existent property
+            // \"visible\")
+            Container {
+                visible: attrs.volume_level != undefined
+                layout: StackLayout {
+                    orientation: LayoutOrientation.LeftToRight
+                }
+                horizontalAlignment: HorizontalAlignment.Fill
+                topMargin: 40
+
+                Button {
+                    text: "Prev"
+                    imageSource: "asset:///images/prev.png"
+                    layoutProperties: StackLayoutProperties {
+                        spaceQuota: 1
+                    }
+                    onClicked: {
+                        ha.service("media_player", "media_previous_track",
+                                   { entity_id: ha.detailCard.entity_id });
+                    }
+                }
+                Button {
+                    imageSource: ha.detailCard.state == "playing"
+                                 ? "asset:///images/pause.png"
+                                 : "asset:///images/play.png"
+                    leftMargin: 20
+                    layoutProperties: StackLayoutProperties {
+                        spaceQuota: 1
+                    }
+                    onClicked: {
+                        ha.service("media_player", "media_play_pause",
+                                   { entity_id: ha.detailCard.entity_id });
+                    }
+                }
+                Button {
+                    text: "Next"
+                    imageSource: "asset:///images/next.png"
+                    leftMargin: 20
+                    layoutProperties: StackLayoutProperties {
+                        spaceQuota: 1
+                    }
+                    onClicked: {
+                        ha.service("media_player", "media_next_track",
+                                   { entity_id: ha.detailCard.entity_id });
+                    }
+                }
+            }
         }
 
         // --- vacuum: start / pause / home, fan speed ----------------------
@@ -192,40 +242,4 @@ Page {
             }
         }
     }
-
-    actions: [
-        // media transport on the bar; hidden for the other domains
-        ActionItem {
-            title: "Prev"
-            imageSource: "asset:///images/prev.png"
-            ActionBar.placement: ActionBarPlacement.OnBar
-            visible: ha.detailCard.domain == "media_player"
-            onTriggered: {
-                ha.service("media_player", "media_previous_track",
-                           { entity_id: ha.detailCard.entity_id });
-            }
-        },
-        ActionItem {
-            title: ha.detailCard.state == "playing" ? "Pause" : "Play"
-            imageSource: ha.detailCard.state == "playing"
-                         ? "asset:///images/pause.png"
-                         : "asset:///images/play.png"
-            ActionBar.placement: ActionBarPlacement.OnBar
-            visible: ha.detailCard.domain == "media_player"
-            onTriggered: {
-                ha.service("media_player", "media_play_pause",
-                           { entity_id: ha.detailCard.entity_id });
-            }
-        },
-        ActionItem {
-            title: "Next"
-            imageSource: "asset:///images/next.png"
-            ActionBar.placement: ActionBarPlacement.OnBar
-            visible: ha.detailCard.domain == "media_player"
-            onTriggered: {
-                ha.service("media_player", "media_next_track",
-                           { entity_id: ha.detailCard.entity_id });
-            }
-        }
-    ]
 }
