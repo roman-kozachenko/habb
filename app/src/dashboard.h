@@ -89,6 +89,23 @@ QVariantMap dashboardEntry(const QVariantMap &meta, const QVariantList &outViews
 // entities of one card -> [(entity_id, name)]; stacks/grid unwrap recursively
 QList<QPair<QString, QString> > cardEntities(const QVariantMap &card);
 
+// --- JSON ------------------------------------------------------------------
+
+// Serialize a service payload: hand-built .arg() JSON breaks on quotes,
+// backslashes and newlines in values (list titles, item summaries), so the
+// whole body goes through this escaper. Header-only logic lives in
+// dashboard.cpp so the host tests can exercise it.
+QByteArray jsonBody(const QVariantMap &payload);
+
+// --- websocket config responses (C4) ----------------------------------------
+
+// lovelace/config responses arrive in any order; the request id (firstId +
+// index in the dashboard list) tells where each one belongs. Place them back
+// into the request order; a missing (failed) response becomes an empty map so
+// the indices stay aligned with the dashboard metas.
+QList<QVariantMap> orderedConfigs(const QHash<int, QVariantMap> &byId,
+                                  int firstId, int count);
+
 } // namespace Dash
 
 #endif

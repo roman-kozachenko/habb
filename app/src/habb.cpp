@@ -32,6 +32,9 @@ using bb::data::JsonDataAccess;
 static const int TodoRefreshDelayMs = 600;
 // reload the layout from the server at most this often (ms)
 static const qint64 LayoutCacheTtlMs = 6 * 3600 * 1000;
+// C6: no REST request hangs forever — abort() turns the reply into an error
+// the existing handlers already understand.
+static const int RequestTimeoutMs = 20 * 1000;
 
 // Where the login flow persists the credentials (the app's data directory,
 // survives updates).
@@ -266,9 +269,9 @@ void HaClient::dropCreds()
     QFile::remove(credsStorePath());
 }
 
-// Credentials come from, in order: the already loaded values, the login
-// flow's saved store, and finally the creds.yaml bundled into the bar
-// (which then migrates into the store).
+// Credentials come from, in order: the already loaded values and the login
+// flow's saved store. Nothing is bundled into the bar (C14): a .bar is a
+// shareable zip, a token inside it would leak on every transfer.
 bool HaClient::loadCreds(QString *url, QString *token, QString *error)
 {
     if (!m_url.isEmpty()) { // already loaded
@@ -285,17 +288,7 @@ bool HaClient::loadCreds(QString *url, QString *token, QString *error)
         m_lastUrl = m_url;
         return true;
     }
-    const QString bundled = QDir::currentPath() + QLatin1String("/app/native/assets/creds.yaml");
-    if (parseCredsFile(bundled, url, token)) {
-        m_url = *url;
-        m_token = *token;
-        m_lastUrl = m_url;
-        saveCreds(); // migrate into the persistent store
-        return true;
-    }
     *error = QLatin1String("not logged in");
-    qDebug() << "habb: no creds, bundled exists="
-             << QFile::exists(QDir::currentPath() + QLatin1String("/app/native/assets/creds.yaml"));
     return false;
 }
 
@@ -542,7 +535,9 @@ void HaClient::init()
     }
 }
 
-// GET /api/ with the given credentials; 200 means they work.
+// GET /api/ with the given credentials; 200 means they work. C13: the client
+// fields stay empty until the server confirmed the pair — a failed login must
+// not leave a half-set m_url/m_token behind.
 void HaClient::login(const QString &urlIn, const QString &token)
 {
     const QString url = Dash::normalizeBaseUrl(urlIn);
@@ -550,14 +545,15 @@ void HaClient::login(const QString &urlIn, const QString &token)
         setLoginError(QLatin1String("URL and token are required"));
         return;
     }
-    m_url = url;
-    m_lastUrl = url;
-    m_token = token.trimmed();
+    m_loginUrlPending = url;
+    m_loginTokenPending = token.trimmed();
+    m_lastUrl = url; // prefill for the next attempt, not a credential
     setLoginError(QLatin1String("checking..."));
-    QNetworkRequest request(QUrl(m_url + QLatin1String("/api/")));
-    request.setRawHeader("Authorization", "Bearer " + m_token.toUtf8());
+    QNetworkRequest request(QUrl(m_loginUrlPending + QLatin1String("/api/")));
+    request.setRawHeader("Authorization", "Bearer " + m_loginTokenPending.toUtf8());
     QNetworkReply *reply = m_nam.get(request);
-    connect(reply, SIGNAL(sslErrors(QList<QSslError>)), reply, SLOT(ignoreSslErrors()));
+    sslIgnore(reply);
+    watchReply(reply, RequestTimeoutMs);
     connect(reply, SIGNAL(finished()), this, SLOT(onLoginReply()));
 }
 
@@ -569,6 +565,8 @@ void HaClient::onLoginReply()
     reply->deleteLater();
     const QVariant status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute);
     if (reply->error() == QNetworkReply::NoError) {
+        m_url = m_loginUrlPending;
+        m_token = m_loginTokenPending;
         saveCreds();
         setLoginError(QString());
         setLoggedIn(true);
@@ -576,11 +574,11 @@ void HaClient::onLoginReply()
         refresh();
     } else if (status.toInt() == 401) {
         setLoginError(QLatin1String("Invalid token (401)"));
-        m_token.clear();
     } else {
         setLoginError(QString::fromLatin1("HTTP %1: %2")
                       .arg(status.toString()).arg(reply->errorString()));
     }
+    m_loginTokenPending.clear();
 }
 
 void HaClient::logout()
@@ -596,6 +594,21 @@ void HaClient::logout()
     m_pendingTodoLists = 0;
     m_model->clear();
     m_todoModel->clear();
+    // C1: a different server has different dashboards — drop the layout and
+    // its on-disk cache, not only the credentials.
+    m_dashboards = QVariant();
+    m_sections.clear();
+    m_rows.clear();
+    m_dashboardIndex = 0;
+    m_selectedTodoList.clear();
+    m_wsMeta.clear();
+    m_wsConfigsById.clear();
+    m_wsPending = 0;
+    m_layoutFetching = false;
+    m_layoutStale = true;
+    m_tabsSignature.clear();
+    QFile::remove(QDir::homePath() + QLatin1String("/dashboards-cache.json"));
+    emit dashboardsChanged(); // rebuildTabs() drops the stale tabs
     setLoggedIn(false);
     setStatus(QLatin1String("logged out"));
 }
@@ -669,7 +682,7 @@ void HaClient::reloadLayout()
         return;
     m_layoutFetching = true;
     m_wsMeta.clear();
-    m_wsConfigs.clear();
+    m_wsConfigsById.clear();
     m_wsPending = 0;
     m_wsNextId = 1;
     if (!m_ws) {
@@ -684,8 +697,10 @@ void HaClient::reloadLayout()
 
 void HaClient::onWsOpened()
 {
-    m_ws->sendText(QString::fromLatin1("{\"type\":\"auth\",\"access_token\":\"%1\"}")
-                   .arg(m_token));
+    QVariantMap auth;
+    auth[QLatin1String("type")] = QLatin1String("auth");
+    auth[QLatin1String("access_token")] = m_token;
+    m_ws->sendText(QString::fromUtf8(Dash::jsonBody(auth)));
 }
 
 void HaClient::onWsMessage(const QString &jsonIn)
@@ -699,12 +714,14 @@ void HaClient::onWsMessage(const QString &jsonIn)
     const int id = msg.value(QLatin1String("id")).toInt();
 
     if (type == QLatin1String("auth_required")) {
-        m_ws->sendText(QString::fromLatin1("{\"type\":\"auth\",\"access_token\":\"%1\"}")
-                       .arg(m_token));
+        onWsOpened();
         return;
     }
     if (type == QLatin1String("auth_ok")) {
-        m_ws->sendText(QString::fromLatin1("{\"id\":1,\"type\":\"lovelace/dashboards/list\"}"));
+        QVariantMap cmd;
+        cmd[QLatin1String("id")] = 1;
+        cmd[QLatin1String("type")] = QLatin1String("lovelace/dashboards/list");
+        m_ws->sendText(QString::fromUtf8(Dash::jsonBody(cmd)));
         return;
     }
     if (type == QLatin1String("auth_invalid")) {
@@ -728,28 +745,26 @@ void HaClient::onWsMessage(const QString &jsonIn)
         // the config responses carry ids 2..2+N-1, index = id - 2
         m_wsNextId = 2;
         for (int i = 0; i < m_wsMeta.size(); ++i) {
+            QVariantMap cmd;
+            cmd[QLatin1String("id")] = m_wsNextId++;
+            cmd[QLatin1String("type")] = QLatin1String("lovelace/config");
             const QString path = m_wsMeta.at(i).toMap()
                     .value(QLatin1String("path")).toString();
-            if (path == QLatin1String("lovelace")) {
-                m_ws->sendText(QString::fromLatin1("{\"id\":%1,\"type\":\"lovelace/config\"}")
-                               .arg(m_wsNextId++));
-            } else {
-                m_ws->sendText(QString::fromLatin1(
-                        "{\"id\":%1,\"type\":\"lovelace/config\",\"url_path\":\"%2\"}")
-                        .arg(m_wsNextId++).arg(path));
-            }
+            if (path != QLatin1String("lovelace"))
+                cmd[QLatin1String("url_path")] = path;
+            m_ws->sendText(QString::fromUtf8(Dash::jsonBody(cmd)));
         }
         return;
     }
 
-    // a config response: id - 2 is the index in m_wsMeta
+    // a config response: the id (firstId + index) tells which dashboard it
+    // belongs to — responses may arrive in any order (C4)
     const int index = id - 2;
     if (index < 0 || index >= m_wsMeta.size())
         return;
-    if (success)
-        m_wsConfigs.append(msg.value(QLatin1String("result")).toMap());
-    else
-        m_wsConfigs.append(QVariantMap()); // keep index alignment
+    m_wsConfigsById.insert(id, success
+            ? msg.value(QLatin1String("result")).toMap()
+            : QVariantMap()); // failed config: empty, keeps the index free
     if (--m_wsPending > 0)
         return;
     finishLayoutFetch();
@@ -759,11 +774,13 @@ void HaClient::finishLayoutFetch()
 {
     m_layoutFetching = false;
     m_layoutStale = false;
+    // put the responses back into the request order
+    const QList<QVariantMap> configs = Dash::orderedConfigs(m_wsConfigsById, 2, m_wsMeta.size());
     QVariantList out;
     for (int i = 0; i < m_wsMeta.size(); ++i) {
-        if (i >= m_wsConfigs.size())
+        if (i >= configs.size())
             break;
-        const QVariantMap config = m_wsConfigs.at(i);
+        const QVariantMap config = configs.at(i);
         const QVariantMap meta = m_wsMeta.at(i).toMap();
         const QList<QVariant> views = config.value(QLatin1String("views")).toList();
         QVariantList outViews;
@@ -828,6 +845,25 @@ void HaClient::sslIgnore(QNetworkReply *reply)
     reply->ignoreSslErrors();
 }
 
+// C6: abort the reply after ms of silence; the caller's finished handler
+// sees a normal error reply (OperationCanceledError).
+void HaClient::watchReply(QNetworkReply *reply, int ms)
+{
+    QTimer *timer = new QTimer(reply);
+    timer->setSingleShot(true);
+    QObject::connect(timer, SIGNAL(timeout()), reply, SLOT(abort()));
+    timer->start(ms);
+}
+
+void HaClient::callService(const QString &domain, const QString &service,
+                           const QVariantMap &payload, const char *member)
+{
+    // C3: the body is always serialized through Dash::jsonBody — hand-built
+    // .arg() JSON breaks on quotes/backslashes/newlines in values.
+    post(QLatin1String("/api/services/") + domain + QLatin1Char('/') + service,
+         Dash::jsonBody(payload), member);
+}
+
 void HaClient::post(const QString &path, const QByteArray &body, const char *member)
 {
     qDebug() << "habb: post" << (m_url + path);
@@ -835,7 +871,8 @@ void HaClient::post(const QString &path, const QByteArray &body, const char *mem
     request.setRawHeader("Authorization", "Bearer " + m_token.toUtf8());
     request.setRawHeader("Content-Type", "application/json");
     QNetworkReply *reply = m_nam.post(request, body);
-    connect(reply, SIGNAL(sslErrors(QList<QSslError>)), reply, SLOT(ignoreSslErrors()));
+    sslIgnore(reply);
+    watchReply(reply, RequestTimeoutMs);
     connect(reply, SIGNAL(finished()), this, member);
 }
 
@@ -918,7 +955,8 @@ void HaClient::getStates()
     QNetworkRequest request(QUrl(m_url + "/api/states"));
     request.setRawHeader("Authorization", "Bearer " + m_token.toUtf8());
     QNetworkReply *reply = m_nam.get(request);
-    connect(reply, SIGNAL(sslErrors(QList<QSslError>)), reply, SLOT(ignoreSslErrors()));
+    sslIgnore(reply);
+    watchReply(reply, RequestTimeoutMs);
     connect(reply, SIGNAL(finished()), this, SLOT(onStatesReply()));
 }
 
@@ -1000,8 +1038,9 @@ void HaClient::onStatesReply()
 void HaClient::toggleCard(const QString &entityId, const QString &domain, bool on)
 {
     const QString service = on ? QLatin1String("turn_on") : QLatin1String("turn_off");
-    const QString body = QString::fromLatin1("{\"entity_id\":\"%1\"}").arg(entityId);
-    post("/api/services/" + domain + "/" + service, body.toUtf8(), SLOT(onServiceReply()));
+    QVariantMap payload;
+    payload[QLatin1String("entity_id")] = entityId;
+    callService(domain, service, payload, SLOT(onServiceReply()));
     setStatus(QLatin1String("... ") + service + QLatin1Char(' ') + entityId);
     applyCardState(entityId, on ? "on" : "off"); // optimistic, refresh confirms
 }
@@ -1067,8 +1106,10 @@ void HaClient::loadTodos()
     for (int i = 0; i < m_todoEntities.size(); ++i) {
         const QString entityId = m_todoEntities.at(i).toMap()
                 .value(QLatin1String("entity_id")).toString();
-        const QString body = QString::fromLatin1("{\"entity_id\":\"%1\"}").arg(entityId);
-        post("/api/services/todo/get_items?return_response", body.toUtf8(), SLOT(onTodoListReply()));
+        QVariantMap payload;
+        payload[QLatin1String("entity_id")] = entityId;
+        post("/api/services/todo/get_items?return_response",
+             Dash::jsonBody(payload), SLOT(onTodoListReply()));
     }
 }
 
@@ -1134,17 +1175,8 @@ void HaClient::afterTodoMutation()
     setTodoStatus(QLatin1String("ok, refreshing..."));
 }
 
-// Serialize a service payload without hand-built JSON (descriptions may
-// contain quotes and newlines).
-static QByteArray jsonBody(const QVariantMap &payload)
-{
-    QByteArray out;
-    QBuffer buf(&out);
-    buf.open(QIODevice::WriteOnly);
-    JsonDataAccess jda;
-    jda.save(QVariant(payload), &buf);
-    return out;
-}
+// Serialize a service payload without hand-built JSON: the escaper lives in
+// dashboard.cpp (Dash::jsonBody) so the host tests cover it.
 
 void HaClient::todoAddItem(const QString &entityId, const QString &summary,
                            const QString &description, const QString &due)
@@ -1156,15 +1188,20 @@ void HaClient::todoAddItem(const QString &entityId, const QString &summary,
         payload[QLatin1String("description")] = description;
     if (!due.isEmpty())
         payload[QLatin1String("due")] = due;
-    post("/api/services/todo/add_item", jsonBody(payload), SLOT(onTodoMutationReply()));
+    callService(QLatin1String("todo"), QLatin1String("add_item"), payload,
+                SLOT(onTodoMutationReply()));
 }
 
 void HaClient::todoToggle(const QString &entityId, const QString &uid, bool done)
 {
     qDebug() << "habb: todoToggle" << entityId << uid << done;
-    const QString body = QString::fromLatin1("{\"entity_id\":\"%1\",\"item\":\"%2\",\"status\":\"%3\"}")
-            .arg(entityId, uid, done ? QLatin1String("completed") : QLatin1String("needs_action"));
-    post("/api/services/todo/update_item", body.toUtf8(), SLOT(onTodoMutationReply()));
+    QVariantMap payload;
+    payload[QLatin1String("entity_id")] = entityId;
+    payload[QLatin1String("item")] = uid;
+    payload[QLatin1String("status")] = done ? QLatin1String("completed")
+                                            : QLatin1String("needs_action");
+    callService(QLatin1String("todo"), QLatin1String("update_item"), payload,
+                SLOT(onTodoMutationReply()));
     applyTodoDone(entityId, uid, done); // optimistic, loadTodos() confirms
 }
 
@@ -1228,14 +1265,17 @@ void HaClient::todoRename(const QString &entityId, const QString &uid,
         payload[QLatin1String("description")] = description;
     if (!due.isEmpty())
         payload[QLatin1String("due")] = due;
-    post("/api/services/todo/update_item", jsonBody(payload), SLOT(onTodoMutationReply()));
+    callService(QLatin1String("todo"), QLatin1String("update_item"), payload,
+                SLOT(onTodoMutationReply()));
 }
 
 void HaClient::todoDeleteItem(const QString &entityId, const QString &uid)
 {
-    const QString body = QString::fromLatin1("{\"entity_id\":\"%1\",\"item\":\"%2\"}")
-            .arg(entityId, uid);
-    post("/api/services/todo/remove_item", body.toUtf8(), SLOT(onTodoMutationReply()));
+    QVariantMap payload;
+    payload[QLatin1String("entity_id")] = entityId;
+    payload[QLatin1String("item")] = uid;
+    callService(QLatin1String("todo"), QLatin1String("remove_item"), payload,
+                SLOT(onTodoMutationReply()));
 }
 
 // Remove every completed item of the selected list ("delete completed").
@@ -1259,8 +1299,10 @@ void HaClient::todoDeleteCompleted()
 void HaClient::todoNewList(const QString &title)
 {
     m_newListTitle = title;
-    post("/api/config/config_entries/flow",
-         QString::fromLatin1("{\"handler\":\"local_todo\"}").toUtf8(), SLOT(onFlowCreateReply()));
+    QVariantMap flow;
+    flow[QLatin1String("handler")] = QLatin1String("local_todo");
+    post("/api/config/config_entries/flow", Dash::jsonBody(flow),
+         SLOT(onFlowCreateReply()));
 }
 
 void HaClient::onFlowCreateReply()
@@ -1276,8 +1318,9 @@ void HaClient::onFlowCreateReply()
         setTodoStatus(QLatin1String("new list: flow failed"));
         return;
     }
-    const QString body = QString::fromLatin1("{\"todo_list_name\":\"%1\"}").arg(m_newListTitle);
-    post("/api/config/config_entries/flow/" + m_newListFlowId, body.toUtf8(),
+    QVariantMap form;
+    form[QLatin1String("todo_list_name")] = m_newListTitle;
+    post("/api/config/config_entries/flow/" + m_newListFlowId, Dash::jsonBody(form),
          SLOT(onFlowFinishReply()));
 }
 

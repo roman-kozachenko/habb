@@ -1,6 +1,104 @@
 #include "dashboard.h"
 
+
 namespace Dash {
+
+// --- JSON serialization (C3) -----------------------------------------------
+
+// One JSON string with full escaping: quotes, backslashes, control
+// characters, non-ASCII passes through as UTF-8.
+static void jsonWriteString(const QString &s, QByteArray *out)
+{
+    const QByteArray utf8 = s.toUtf8();
+    out->append('"');
+    for (int i = 0; i < utf8.size(); ++i) {
+        const unsigned char c = static_cast<unsigned char>(utf8.at(i));
+        switch (c) {
+        case '"': out->append("\\\""); break;
+        case '\\': out->append("\\\\"); break;
+        case '\n': out->append("\\n"); break;
+        case '\r': out->append("\\r"); break;
+        case '\t': out->append("\\t"); break;
+        case '\b': out->append("\\b"); break;
+        case '\f': out->append("\\f"); break;
+        default:
+            if (c < 0x20) {
+                // \u00XX (qcc 4.6 has no std::snprintf)
+                static const char hex[] = "0123456789abcdef";
+                out->append("\\u00");
+                out->append(hex[(c >> 4) & 0xf]);
+                out->append(hex[c & 0xf]);
+            } else {
+                out->append(static_cast<char>(c));
+            }
+        }
+    }
+    out->append('"');
+}
+
+static void jsonWriteValue(const QVariant &v, QByteArray *out)
+{
+    switch (v.type()) {
+    case QVariant::Bool:
+        out->append(v.toBool() ? "true" : "false");
+        break;
+    case QVariant::Int:
+    case QVariant::UInt:
+    case QVariant::LongLong:
+    case QVariant::ULongLong:
+        out->append(QByteArray::number(v.toLongLong()));
+        break;
+    case QVariant::Double:
+        out->append(QByteArray::number(v.toDouble(), 'g', 15));
+        break;
+    case QVariant::List: {
+        out->append('[');
+        const QList<QVariant> list = v.toList();
+        for (int i = 0; i < list.size(); ++i) {
+            if (i)
+                out->append(',');
+            jsonWriteValue(list.at(i), out);
+        }
+        out->append(']');
+        break;
+    }
+    case QVariant::Map: {
+        out->append('{');
+        const QVariantMap map = v.toMap();
+        bool first = true;
+        for (QVariantMap::const_iterator it = map.begin(); it != map.end(); ++it) {
+            if (!first)
+                out->append(',');
+            first = false;
+            jsonWriteString(it.key(), out);
+            out->append(':');
+            jsonWriteValue(it.value(), out);
+        }
+        out->append('}');
+        break;
+    }
+    default:
+        jsonWriteString(v.toString(), out);
+    }
+}
+
+QByteArray jsonBody(const QVariantMap &payload)
+{
+    QByteArray out;
+    jsonWriteValue(QVariant(payload), &out);
+    return out;
+}
+
+// --- websocket config responses (C4) -----------------------------------------
+
+QList<QVariantMap> orderedConfigs(const QHash<int, QVariantMap> &byId,
+                                  int firstId, int count)
+{
+    QList<QVariantMap> out;
+    for (int i = 0; i < count; ++i)
+        out.append(byId.value(firstId + i)); // missing id -> empty map
+    return out;
+}
 
 bool toggleableDomain(const QString &domain)
 {
@@ -78,6 +176,11 @@ QList<QVariantMap> buildRows(const QVariantList &sections,
     QList<QVariantMap> rows;
     for (int s = 0; s < sections.size(); ++s) {
         const QVariantMap section = sections.at(s).toMap();
+        const QList<QVariant> entities = section.value(QLatin1String("entities")).toList();
+        // C17: a section without entities (e.g. an empty "Map" view) renders
+        // nothing at all — not even its header strip
+        if (entities.isEmpty())
+            continue;
 
         // an untitled section shows its cards without a header strip
         const QString title = section.value(QLatin1String("title")).toString();
@@ -88,7 +191,6 @@ QList<QVariantMap> buildRows(const QVariantList &sections,
             rows.append(header);
         }
 
-        const QList<QVariant> entities = section.value(QLatin1String("entities")).toList();
         // one flat full-width row per entity (Clock-style list)
         for (int i = 0; i < entities.size(); ++i) {
             const QVariantMap e = entities.at(i).toMap();
@@ -292,6 +394,11 @@ QVariantList dashboardSections(const QVariantMap &dash)
     const QList<QVariant> views = dash.value(QLatin1String("views")).toList();
     for (int v = 0; v < views.size(); ++v) {
         const QVariantMap view = views.at(v).toMap();
+        const QVariantList sections = view.value(QLatin1String("sections")).toList();
+        // C17: a view without sections gets no header (an empty "Map" view
+        // must not leave a lone title strip)
+        if (sections.isEmpty())
+            continue;
         if (v > 0) { // the first view title is the page heading
             QVariantMap header;
             header[QLatin1String("ItemType")] = QLatin1String("header");
@@ -299,7 +406,6 @@ QVariantList dashboardSections(const QVariantMap &dash)
             header[QLatin1String("is_view")] = true;
             out.append(QVariant(header));
         }
-        const QList<QVariant> sections = view.value(QLatin1String("sections")).toList();
         for (int s = 0; s < sections.size(); ++s)
             out.append(sections.at(s));
     }

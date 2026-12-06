@@ -449,16 +449,32 @@ static void test_dashboard_headings()
 
     // HA shows the view title, not the dashboard name
     check("heading is first view title", Dash::firstViewTitle(dash) == "Home");
-    // later views keep their header row
+    // C17: the second view («Статус») has no sections — it must not leave a
+    // lone header strip, so only the first view's data comes back
     QVariantList sections = Dash::dashboardSections(dash);
-    check("row 0 is the first view's data, not a header",
-          sections.size() == 2
+    check("view without sections renders nothing",
+          sections.size() == 1
           && sections.at(0).toMap().value("ItemType").toString() != "header"
           && sections.at(0).toMap().value("title").toString() == "Home");
-    check("row 1 is the second view's header",
-          sections.at(1).toMap().value("ItemType").toString() == "header"
+
+    // a second view WITH sections keeps its header row
+    QVariantMap status2;
+    status2["title"] = QString::fromUtf8("\xD0\xA1\xD1\x82\xD0\xB0\xD1\x82\xD1\x83\xD1\x81");
+    QVariantList s2;
+    QVariantMap sec2;
+    sec2["title"] = QString::fromUtf8("\xD0\xA1\xD1\x82\xD0\xB0\xD1\x82\xD1\x83\xD1\x81");
+    sec2["entities"] = QVariantList() << QVariant(QVariantMap());
+    s2.append(sec2);
+    status2["sections"] = s2;
+    dash["views"] = QVariantList() << QVariant(home) << QVariant(status2);
+    sections = Dash::dashboardSections(dash);
+    check("filled second view keeps header + section",
+          sections.size() == 3
+          && sections.at(0).toMap().value("ItemType").toString() != "header"
+          && sections.at(1).toMap().value("ItemType").toString() == "header"
           && sections.at(1).toMap().value("title").toString()
-             == QString::fromUtf8("\xD0\xA1\xD1\x82\xD0\xB0\xD1\x82\xD1\x83\xD1\x81"));
+             == QString::fromUtf8("\xD0\xA1\xD1\x82\xD0\xB0\xD1\x82\xD1\x83\xD1\x81")
+          && sections.at(2).toMap().value("ItemType").toString() != "header");
 
     // untitled view: fall back to the dashboard name
     QVariantMap plain;
@@ -513,6 +529,172 @@ static void test_dashboard_entry()
     check("missing icon stays empty", entry.value("icon").toString().isEmpty());
 }
 
+static void test_json_body()
+{
+    std::printf("== jsonBody (C3) ==\n");
+
+    // plain payload
+    QVariantMap p;
+    p["entity_id"] = QString::fromUtf8("light.kitchen");
+    p["n"] = 5;
+    p["on"] = true;
+    check("plain payload", Dash::jsonBody(p)
+          == "{\"entity_id\":\"light.kitchen\",\"n\":5,\"on\":true}");
+
+    // quotes and backslashes in a value (the .arg() bug: a shopping-list
+    // item like 2" board or a C:\ path broke the JSON)
+    QVariantMap q;
+    q["item"] = QString::fromUtf8("2\" board, 1\\2 m, a\"b");
+    check("quotes and backslashes escaped", Dash::jsonBody(q)
+          == "{\"item\":\"2\\\" board, 1\\\\2 m, a\\\"b\"}");
+
+    // newlines, tabs and control characters
+    QVariantMap w;
+    w["d"] = QString::fromUtf8("line1\nline2\tend\rx\x01y");
+    check("control characters escaped", Dash::jsonBody(w)
+          == "{\"d\":\"line1\\nline2\\tend\\rx\\u0001y\"}");
+
+    // non-ASCII passes through as UTF-8, byte for byte
+    QVariantMap u;
+    u["n"] = QString::fromUtf8("молоко");
+    check("utf-8 round bytes", Dash::jsonBody(u)
+          == QByteArray("{\"n\":"
+                        "\"\xd0\xbc\xd0\xbe\xd0\xbb\xd0\xbe\xd0\xba\xd0\xbe\"}"));
+
+    // empty and special values
+    QVariantMap e;
+    e["empty"] = QString();
+    check("empty string", Dash::jsonBody(e) == "{\"empty\":\"\"}");
+
+    // nested map + list (descriptions with markdown could carry these)
+    QVariantMap nested;
+    nested["a"] = QVariant(QVariantList() << QString::fromUtf8("x\"y") << 1);
+    QVariantMap inner;
+    inner["k"] = QString::fromUtf8("v\"v");
+    nested["m"] = QVariant(inner);
+    check("nested list and map", Dash::jsonBody(nested)
+          == "{\"a\":[\"x\\\"y\",1],\"m\":{\"k\":\"v\\\"v\"}}");
+
+    // the real regression: a new to-do LIST whose title carries a quote —
+    // the old .arg() body produced invalid JSON and the flow died
+    QVariantMap flow;
+    flow["todo_list_name"] = QString::fromUtf8("Buy \"stuff\" \\ plans");
+    const QByteArray body = Dash::jsonBody(flow);
+    check("list title with quote/backslash escaped once",
+          body == "{\"todo_list_name\":\"Buy \\\"stuff\\\" \\\\ plans\"}");
+}
+
+static void test_ordered_configs()
+{
+    std::printf("== orderedConfigs (C4) ==\n");
+    QHash<int, QVariantMap> byId;
+    QVariantMap c0; c0["v"] = "first";
+    QVariantMap c1; c1["v"] = "second";
+    QVariantMap c2; c2["v"] = "third";
+    // arrive in reverse order: id 4, 3, 2
+    byId.insert(4, c2);
+    byId.insert(3, c1);
+    byId.insert(2, c0);
+    const QList<QVariantMap> out = Dash::orderedConfigs(byId, 2, 3);
+    check("reversed arrivals land in request order",
+          out.at(0).value("v").toString() == "first"
+          && out.at(1).value("v").toString() == "second"
+          && out.at(2).value("v").toString() == "third");
+
+    // a failed config never arrives: the slot must stay an empty map so the
+    // indices keep pointing at the right dashboards
+    QHash<int, QVariantMap> gap;
+    gap.insert(2, c0);
+    gap.insert(4, c2);
+    const QList<QVariantMap> out2 = Dash::orderedConfigs(gap, 2, 3);
+    check("missing id -> empty map in place",
+          out2.at(0).value("v").toString() == "first"
+          && out2.at(1).isEmpty()
+          && out2.at(2).value("v").toString() == "third");
+
+    // ids from other requests (e.g. a later batch) must not leak in
+    QHash<int, QVariantMap> extra;
+    extra.insert(2, c0);
+    extra.insert(9, c1);
+    const QList<QVariantMap> out3 = Dash::orderedConfigs(extra, 2, 1);
+    check("foreign ids ignored", out3.size() == 1
+          && out3.at(0).value("v").toString() == "first");
+}
+
+static void test_empty_sections()
+{
+    std::printf("== empty sections (C17) ==\n");
+
+    // a titled section with no entities renders nothing at all
+    QVariantList sections;
+    QVariantMap empty;
+    empty["title"] = QString::fromUtf8("Карта");
+    empty["entities"] = QVariantList();
+    sections.append(empty);
+    check("titled empty section -> no rows",
+          Dash::buildRows(sections, QHash<QString, QVariantMap>()).isEmpty());
+
+    // an empty section between two filled ones changes nothing else
+    QVariantMap a;
+    a["title"] = "A";
+    QVariantList ae;
+    QVariantMap e1;
+    e1["entity_id"] = "light.a";
+    ae.append(e1);
+    a["entities"] = ae;
+    QVariantMap c;
+    c["title"] = "C";
+    QVariantList ce;
+    QVariantMap e2;
+    e2["entity_id"] = "light.c";
+    ce.append(e2);
+    c["entities"] = ce;
+    QVariantList three;
+    three.append(a);
+    three.append(empty);
+    three.append(c);
+    const QList<QVariantMap> rows = Dash::buildRows(three, QHash<QString, QVariantMap>());
+    check("empty middle section skipped",
+          rows.size() == 4 // header A, card, header C, card
+          && rows.at(0).value("ItemType").toString() == "header"
+          && rows.at(1).value("ItemType").toString() == "entity"
+          && rows.at(2).value("ItemType").toString() == "header"
+          && rows.at(3).value("ItemType").toString() == "entity");
+
+    // an untitled view without sections in the middle gets no header row
+    QVariantMap dash;
+    QVariantList views;
+    QVariantMap v1;
+    v1["title"] = "Home";
+    QVariantList s1;
+    QVariantMap sec;
+    sec["title"] = "A";
+    sec["entities"] = ae;
+    s1.append(sec);
+    v1["sections"] = s1;
+    views.append(v1);
+    QVariantMap vEmpty; // no sections at all (panel-type view)
+    vEmpty["title"] = "Map";
+    views.append(vEmpty);
+    QVariantMap v3;
+    v3["title"] = "Energy";
+    v3["sections"] = s1;
+    views.append(v3);
+    dash["views"] = QVariant(views);
+    const QVariantList out = Dash::dashboardSections(dash);
+    int headers = 0;
+    QString lastHeaderTitle;
+    for (int i = 0; i < out.size(); ++i) {
+        const QVariantMap row = out.at(i).toMap();
+        if (row.value("is_view").toBool()) {
+            ++headers;
+            lastHeaderTitle = row.value("title").toString();
+        }
+    }
+    check("empty view gets no header", headers == 1
+          && lastHeaderTitle == "Energy");
+}
+
 int main()
 {
     test_buildRows();
@@ -525,6 +707,9 @@ int main()
     test_dashboard_headings();
     test_dashboard_metas();
     test_dashboard_entry();
+    test_json_body();
+    test_ordered_configs();
+    test_empty_sections();
     test_ws_framing();
     std::printf("\n%s\n", g_failed ? "TESTS FAILED" : "all tests passed");
     return g_failed ? 1 : 0;

@@ -151,8 +151,9 @@ Page {
             }
 
             // Clock-style bottom bar: New list (left), big round protruding
-            // "Add item" in the center (Signature placement), Delete completed
-            // on the right. No overflow: nothing goes into "...".
+            // "Add item" in the center (Signature placement). "Delete
+            // completed" does not fit on the bar next to them (U11) — it
+            // lives in the page's overflow ("...") menu.
             actions: [
                 ActionItem {
                     title: "New list"
@@ -177,7 +178,7 @@ Page {
                 ActionItem {
                     title: "Delete completed"
                     imageSource: "asset:///images/trash.png"
-                    ActionBar.placement: ActionBarPlacement.OnBar
+                    ActionBar.placement: ActionBarPlacement.InOverflow
                     onTriggered: {
                         ha.todoDeleteCompleted();
                     }
@@ -231,6 +232,8 @@ Page {
                     }
                     acceptAction: ActionItem {
                         title: itemSheet.targetItem ? "Save" : "Add"
+                        // U10: nothing to save while the summary is empty
+                        enabled: itemField.text.length > 0
                         onTriggered: {
                             itemSheet.submit(true); // Add: append and close
                         }
@@ -239,10 +242,12 @@ Page {
                 actions: [
                     ActionItem {
                         // NB: ActionItem has no "visible" property in this
-                        // runtime; the trigger guards on edit mode instead
+                        // runtime; in add mode the action is disabled (U10),
+                        // the trigger guards on edit mode as well
                         title: "Delete item"
                         imageSource: "asset:///images/trash.png"
                         ActionBar.placement: ActionBarPlacement.OnBar
+                        enabled: itemSheet.targetItem ? true : false
                         onTriggered: {
                             if (!itemSheet.targetItem)
                                 return; // add mode: nothing selected

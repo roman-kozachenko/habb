@@ -173,6 +173,11 @@ private:
     void rebuildDashboardRows();
     void syncModel(bb::cascades::ArrayDataModel *model, const QList<QVariantMap> &rows, bool inPlace);
     void post(const QString &path, const QByteArray &body, const char *member);
+    // POST /api/services/<domain>/<service> with Dash::jsonBody(payload) (C3)
+    void callService(const QString &domain, const QString &service,
+                     const QVariantMap &payload, const char *member);
+    // C6: abort the reply after ms of silence
+    void watchReply(QNetworkReply *reply, int ms);
     void fetchAllTodoItems();
     void afterTodoMutation();
     void applyCardState(const QString &entityId, const QString &state);
@@ -201,7 +206,7 @@ private:
     bool m_layoutStale;
     int m_wsNextId;          // id of the next websocket command
     QVariantList m_wsMeta;   // [{path, title}] in list order
-    QList<QVariantMap> m_wsConfigs; // fetched lovelace configs
+    QHash<int, QVariantMap> m_wsConfigsById; // fetched lovelace configs, by request id (C4)
     int m_wsPending;
 
     QList<QVariantMap> m_rows;      // dashboard rows (Dash::)
@@ -236,6 +241,10 @@ private:
     bool m_loggedIn;
     QString m_loginError;
     QString m_lastUrl; // last known url, prefill for the login form
+    // C13: the pair being validated by login(); m_url/m_token are set only
+    // after the server confirms it
+    QString m_loginUrlPending;
+    QString m_loginTokenPending;
 };
 
 #endif

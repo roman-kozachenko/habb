@@ -3,22 +3,13 @@
 # container) -> QML parse check -> qmake/make -> blackberry-nativepackager
 # (Tengram's scripts/build-app.sh pattern). Fails on the first error.
 #
-# Requires locally (not in the repo):
-#   ~/.config/habb/creds.yaml       url: / token: lines (optional seed)
+# No credentials are bundled (C14): the .bar is a zip that travels, the token
+# is entered once in the app's login form and stored on the phone only.
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 IMAGE=${BB10_NDK_IMAGE:-yamsergey/bb10-ndk:0.6}
 TESTIMAGE=habb-build:1
 
-# credentials are bundled into the bar only if they exist locally; without
-# them the app shows the in-app login form instead. Not part of the repo.
-CREDS=${HABB_CREDS:-$HOME/.config/habb/creds.yaml}
-if [ -f "$CREDS" ]; then
-	cp "$CREDS" "$ROOT/app/assets/creds.yaml"
-else
-	echo "build.sh: $CREDS not found — building without bundled creds (login form will be used)"
-	rm -f "$ROOT/app/assets/creds.yaml"
-fi
 # dashboards are fetched at runtime over the websocket and cached on the phone;
 # a stale bundled dashboards.json would only confuse, so it is not required
 rm -f "$ROOT/app/assets/dashboards.json"
