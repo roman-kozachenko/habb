@@ -100,6 +100,8 @@ public:
     Q_INVOKABLE void todoToggle(const QString &entityId, const QString &uid, bool done);
     Q_INVOKABLE void todoRename(const QString &entityId, const QString &uid, const QString &summary);
     Q_INVOKABLE void todoDeleteItem(const QString &entityId, const QString &uid);
+    // remove every completed item of the selected list
+    Q_SLOT void todoDeleteCompleted();
     Q_INVOKABLE void todoNewList(const QString &title);
 
     // called from main() with the root QML object so C++ can open/close the

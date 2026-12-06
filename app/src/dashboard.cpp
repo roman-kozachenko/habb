@@ -147,18 +147,8 @@ QList<QVariantMap> buildTodoRows(const QVariantList &entities,
         const QString entityId = entity.value(QLatin1String("entity_id")).toString();
 
         const QList<QVariantMap> list = items.value(entityId);
-        int open = 0;
-        for (int i = 0; i < list.size(); ++i)
-            if (list.at(i).value(QLatin1String("status")).toString() != QLatin1String("completed"))
-                ++open;
-
-        QVariantMap header;
-        header[QLatin1String("ItemType")] = QLatin1String("todolist");
-        header[QLatin1String("entity_id")] = entityId;
-        header[QLatin1String("title")] = entity.value(QLatin1String("name")).toString();
-        header[QLatin1String("count")] = open;
-        rows.append(header);
-
+        // NB: no per-list header row — the page title bar already shows the
+        // list name (titleBar: ha.todoListTitle)
         for (int i = 0; i < list.size(); ++i) {
             const QVariantMap item = list.at(i);
             QVariantMap row;

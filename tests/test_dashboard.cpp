@@ -193,13 +193,13 @@ static void test_todoRows()
     items.insert("todo.shopping", shopping);
 
     QList<QVariantMap> rows = buildTodoRows(entities, items);
-    check("todo: header + 2 items", rows.size() == 3, QString::number(rows.size()));
-    check("todo: header title", rows[0]["ItemType"] == "todolist"
-          && rows[0]["title"] == "Список покупок");
-    check("todo: count = incomplete only", rows[0]["count"].toInt() == 1,
-          rows[0]["count"].toString());
-    check("todo: item done flag", rows[1]["ItemType"] == "todoitem"
-          && rows[1]["done"] == QVariant(false) && rows[2]["done"] == QVariant(true));
+    // no header row: the page title bar carries the list name
+    check("todo: 2 item rows, no header", rows.size() == 2, QString::number(rows.size()));
+    check("todo: rows are items", rows[0]["ItemType"] == "todoitem"
+          && rows[1]["ItemType"] == "todoitem");
+    check("todo: entity id on rows", rows[0]["entity_id"] == "todo.shopping");
+    check("todo: item done flag", rows[0]["done"] == QVariant(false)
+          && rows[1]["done"] == QVariant(true));
 
     // toggle u1 -> one row replaced, structure unchanged
     QList<QVariantMap> shopping2;
@@ -210,10 +210,9 @@ static void test_todoRows()
     shopping2.append(j2);
     QHash<QString, QList<QVariantMap> > items2;
     items2.insert("todo.shopping", shopping2);
-    // the list header's open-count changed too (1 -> 0)
     const int changed = applyTodoItems(&rows, entities, items2);
-    check("todo apply: header+item changed", changed == 2, QString::number(changed));
-    check("todo apply: now done", rows[1]["done"] == QVariant(true));
+    check("todo apply: item changed", changed == 1, QString::number(changed));
+    check("todo apply: now done", rows[0]["done"] == QVariant(true));
 
     // item added -> structural change
     QList<QVariantMap> shopping3 = shopping2;

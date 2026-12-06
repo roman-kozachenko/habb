@@ -30,26 +30,6 @@ Page {
                             Container {
                                 preferredWidth: Infinity
 
-                                // -- list header --
-                                Container {
-                                    visible: ListItemData.ItemType == "todolist"
-                                    preferredWidth: Infinity
-                                    topMargin: 14
-                                    bottomMargin: 6
-                                    Container {
-                                        preferredWidth: Infinity
-                                        topPadding: 7
-                                        bottomPadding: 7
-                                        leftPadding: 10
-                                        Label {
-                                            text: (ListItemData.title ? ListItemData.title : "")
-                                                  + " (" + (ListItemData.count ? ListItemData.count : 0) + ")"
-                                            textStyle.base: SystemDefaults.TextStyles.TitleText
-                                            textStyle.fontWeight: FontWeight.Bold
-                                        }
-                                    }
-                                }
-
                                 // -- one item --
                                 Container {
                                     id: todoItem
@@ -96,27 +76,18 @@ Page {
                                                 todoItem.client.todoToggle(ListItemData.entity_id, ListItemData.uid,
                                                               !ListItemData.done);
                                             }
-                                        }
-                                    ]
-                                    contextActions: [
-                                        ActionSet {
-                                            ActionItem {
-                                                title: "Edit"
-                                                onTriggered: {
-                                                    todoItem.itemSheetRef.targetItem = {
-                                                        "entity_id": ListItemData.entity_id,
-                                                        "uid": ListItemData.uid
-                                                    };
-                                                    todoItem.itemFieldRef.text = ListItemData.summary
-                                                                     ? ListItemData.summary : "";
-                                                    todoItem.itemSheetRef.open();
-                                                }
-                                            }
-                                            ActionItem {
-                                                title: "Delete"
-                                                onTriggered: {
-                                                    todoItem.client.todoDeleteItem(ListItemData.entity_id, ListItemData.uid);
-                                                }
+                                        },
+                                        // long-press opens the same dialog as "Add
+                                        // item", in edit mode (pre-filled)
+                                        LongPressHandler {
+                                            onLongPressStarted: {
+                                                todoItem.itemSheetRef.targetItem = {
+                                                    "entity_id": ListItemData.entity_id,
+                                                    "uid": ListItemData.uid
+                                                };
+                                                todoItem.itemFieldRef.text = ListItemData.summary
+                                                                 ? ListItemData.summary : "";
+                                                todoItem.itemSheetRef.open();
                                             }
                                         }
                                     ]
@@ -134,11 +105,22 @@ Page {
                 }
             }
 
+            // Clock-style bottom bar: New list (left), big round protruding
+            // "Add item" in the center (Signature placement), Delete completed
+            // on the right. No overflow: nothing goes into "...".
             actions: [
                 ActionItem {
-                    title: "Add item"
+                    title: "New list"
+                    imageSource: "asset:///images/playlist-plus.png"
                     ActionBar.placement: ActionBarPlacement.OnBar
+                    onTriggered: {
+                        newListSheet.open();
+                    }
+                },
+                ActionItem {
+                    title: "Add item"
                     imageSource: "asset:///images/plus.png"
+                    ActionBar.placement: ActionBarPlacement.Signature
                     onTriggered: {
                         itemSheet.targetItem = null;
                         itemField.text = "";
@@ -146,11 +128,11 @@ Page {
                     }
                 },
                 ActionItem {
-                    title: "New list"
-                    imageSource: "asset:///images/playlist-plus.png"
-                    ActionBar.placement: ActionBarPlacement.InOverflow
+                    title: "Delete completed"
+                    imageSource: "asset:///images/trash.png"
+                    ActionBar.placement: ActionBarPlacement.OnBar
                     onTriggered: {
-                        newListSheet.open();
+                        ha.todoDeleteCompleted();
                     }
                 }
             ]
@@ -200,6 +182,20 @@ Page {
                         }
                     }
                 }
+                actions: [
+                    ActionItem {
+                        title: "Delete item"
+                        visible: itemSheet.targetItem ? true : false
+                        imageSource: "asset:///images/trash.png"
+                        ActionBar.placement: ActionBarPlacement.OnBar
+                        onTriggered: {
+                            ha.todoDeleteItem(itemSheet.targetItem.entity_id,
+                                              itemSheet.targetItem.uid);
+                            itemSheet.targetItem = null;
+                            itemSheet.close();
+                        }
+                    }
+                ]
                 Container {
                     topPadding: 20
                     leftPadding: 20

@@ -994,6 +994,22 @@ void HaClient::todoDeleteItem(const QString &entityId, const QString &uid)
     post("/api/services/todo/remove_item", body.toUtf8(), SLOT(onTodoMutationReply()));
 }
 
+// Remove every completed item of the selected list ("delete completed").
+void HaClient::todoDeleteCompleted()
+{
+    const QList<QVariantMap> list = m_todoItems.value(m_selectedTodoList);
+    int queued = 0;
+    for (int i = 0; i < list.size(); ++i) {
+        if (list.at(i).value(QLatin1String("status")).toString() == QLatin1String("completed")) {
+            todoDeleteItem(m_selectedTodoList,
+                           list.at(i).value(QLatin1String("uid")).toString());
+            ++queued;
+        }
+    }
+    if (queued == 0)
+        setTodoStatus(QLatin1String("nothing completed"));
+}
+
 // A new list is a local_todo config entry, created through the config flow:
 // create the flow, then answer its single form field (todo_list_name).
 void HaClient::todoNewList(const QString &title)
