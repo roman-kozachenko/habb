@@ -393,12 +393,13 @@ QVariantMap entityCard(const QString &entityId, const QString &customName,
     card[QLatin1String("unit")] = st.value(QLatin1String("unit")).toString();
     card[QLatin1String("toggleable")] = toggleableDomain(domain);
     card[QLatin1String("icon")] = iconFor(domain);
-    // U1/U4/C9: PNG icon, display line and the raw attributes of wanted
-    // entities (kept by onStatesReply for entities on visible dashboards)
+    // attributes BEFORE formatState: the display line reads brightness,
+    // device_class, temperature from it
+    card[QLatin1String("attributes")] = QVariant(attributes);
+    // U1/U4/C9: PNG icon and display line (On · 49 %, 2.4 °C, Unplugged…)
     card[QLatin1String("icon_asset")] = iconAssetForDomain(
             domain, attributes.value(QLatin1String("device_class")).toString());
     card[QLatin1String("display")] = formatState(card);
-    card[QLatin1String("attributes")] = QVariant(attributes);
     return card;
 }
 

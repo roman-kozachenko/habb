@@ -7,6 +7,13 @@ import bb.cascades 1.2
 Page {
     titleBar: TitleBar {
         title: ha.lightCard.name ? ha.lightCard.name : ""
+        // the C++-built NavigationPane does not add an automatic back button
+        // (probed: the QML one did); pop through the client explicitly
+        dismissAction: ActionItem {
+            title: "Back"
+            imageSource: "asset:///images/prev.png"
+            onTriggered: ha.closeLightDetail()
+        }
     }
     Container {
         layout: StackLayout {

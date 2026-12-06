@@ -982,6 +982,8 @@ void HaClient::applyCardState(const QString &entityId, const QString &state)
             continue;
         QVariantMap out = row;
         card[QLatin1String("state")] = state;
+        // keep the second line in sync with the flipped state ("Off" -> "On")
+        card[QLatin1String("display")] = Dash::formatState(card);
         out[QLatin1String("e")] = card;
         m_rows[i] = out;
         changed = true;
@@ -1034,6 +1036,22 @@ void HaClient::openLightDetail(const QVariantMap &card)
     if (!m_lightPage)
         return;
     nav->push(m_lightPage);
+}
+
+// Pop the light detail page (title bar back button). Also cancels a pending
+// debounced command so nothing fires after the page is gone.
+void HaClient::closeLightDetail()
+{
+    m_lightDebounce->stop();
+    m_pendingLightPct = -1;
+    if (m_lightPage) {
+        Tab *tab = m_pane ? m_pane->activeTab() : 0;
+        NavigationPane *nav = tab ? qobject_cast<NavigationPane *>(tab->content()) : 0;
+        if (nav)
+            nav->pop();
+        m_lightPage->deleteLater();
+        m_lightPage = 0;
+    }
 }
 
 // Slider drags call this continuously; the debounce sends one command per

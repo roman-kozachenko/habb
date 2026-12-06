@@ -109,6 +109,8 @@ public:
     // setLightBrightness debounces the slider and sends turn_on{brightness_pct}
     // / turn_off at 0 %
     Q_INVOKABLE void openLightDetail(const QVariantMap &card);
+    // pop the light page (its title bar back button)
+    Q_INVOKABLE void closeLightDetail();
     Q_INVOKABLE void setLightBrightness(int pct);
 
     Q_INVOKABLE void loadTodos();
