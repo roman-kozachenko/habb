@@ -163,4 +163,16 @@ Page {
                     ]
                 }
             }
+
+            // mockup 01, pos 3: Assist button in the signature (center) spot
+            actions: [
+                ActionItem {
+                    title: "Assist"
+                    imageSource: "asset:///images/mdi/comment-processing-outline.png"
+                    ActionBar.placement: ActionBarPlacement.Signature
+                    onTriggered: {
+                        ha.openAssist();
+                    }
+                }
+            ]
         }

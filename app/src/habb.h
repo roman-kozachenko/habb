@@ -25,6 +25,11 @@ class NavigationPane;
 #include "dashboard.h"
 #include "haws.h"
 
+// C6: no REST request hangs forever — abort() turns the reply into an error
+// the existing handlers already understand (Assist overrides it with a
+// longer timeout: LLM answers can take a while).
+static const int RequestTimeoutMs = 20 * 1000;
+
 /*
  * HaClient: Home Assistant REST client for habb.
  * - Dashboard tab: the layout is fetched at runtime over the HA websocket
@@ -41,6 +46,13 @@ class HaClient : public QObject
 
     Q_PROPERTY(bb::cascades::ArrayDataModel *model READ model CONSTANT)
     Q_PROPERTY(bb::cascades::ArrayDataModel *todoModel READ todoModel CONSTANT)
+    // Assist chat bubbles: [{role: "user"|"assistant", text}]
+    Q_PROPERTY(bb::cascades::ArrayDataModel *assistModel READ assistModel CONSTANT)
+    Q_PROPERTY(bool assistBusy READ assistBusy NOTIFY assistBusyChanged)
+    // assist pipelines: [{id, name, agent_id}], plus the selected id
+    // ("" = the server's preferred pipeline)
+    Q_PROPERTY(QVariantList pipelines READ pipelines NOTIFY pipelinesChanged)
+    Q_PROPERTY(QString pipelineId READ pipelineId NOTIFY pipelinesChanged)
     Q_PROPERTY(QString status READ status NOTIFY statusChanged)
     // the one-line "log" under the title bar; hidden by the swipe-down menu
     Q_PROPERTY(bool statusBarVisible READ statusBarVisible NOTIFY statusBarVisibleChanged)
@@ -72,6 +84,10 @@ public:
 
     bb::cascades::ArrayDataModel *model();
     bb::cascades::ArrayDataModel *todoModel();
+    bb::cascades::ArrayDataModel *assistModel() { return m_assistModel; }
+    bool assistBusy() const { return m_assistBusy; }
+    QVariantList pipelines() const { return m_pipelines; }
+    QString pipelineId() const { return m_pipelineId; }
     QString status() const;
     bool statusBarVisible() const { return m_statusBarVisible; }
     QString todoStatus() const;
@@ -113,6 +129,14 @@ public:
     Q_INVOKABLE void closeLightDetail();
     Q_INVOKABLE void setLightBrightness(int pct);
 
+    // --- Assist (step 3) ----------------------------------------------------
+    // send a user message; the answer lands in assistModel as a bubble
+    Q_INVOKABLE void assistSend(const QString &text);
+    Q_INVOKABLE void assistNewChat(); // clear bubbles + conversation id
+    Q_INVOKABLE void selectPipeline(const QString &id); // "" = preferred
+    // switch the active tab to Assist (signature button on the dashboard)
+    Q_INVOKABLE void openAssist();
+
     Q_INVOKABLE void loadTodos();
     Q_INVOKABLE void todoAddItem(const QString &entityId, const QString &summary,
                                  const QString &description = QString(),
@@ -150,6 +174,8 @@ signals:
     void loginErrorChanged();
     void lightCardChanged();
     void lightBrightnessChanged();
+    void assistBusyChanged();
+    void pipelinesChanged();
 
 private slots:
     void onStatesReply();
@@ -160,6 +186,13 @@ private slots:
     void onFlowFinishReply();
     void onLoginReply();       // GET /api/ result of login()
     void sendLightCommand();   // 5.2: debounced brightness command
+    void fetchPipelines();     // one-shot ws: assist_pipeline/pipeline/list
+    void onPipelineWsOpened();
+    void onPipelineWsMessage(const QString &json);
+    void onPipelineWsFailed(const QString &error);
+    void onAssistReply();      // POST /api/conversation/process result
+    void onPipelineSelected(int index); // DropDown in the Assist page
+    void rebuildPipelineMenu(); // refill the Assist DropDown from m_pipelines
     void onWsOpened();
     void onWsMessage(const QString &json);
     void onWsFailed(const QString &error);
@@ -182,7 +215,8 @@ private:
     void finishLayoutFetch();
     void rebuildDashboardRows();
     void syncModel(bb::cascades::ArrayDataModel *model, const QList<QVariantMap> &rows, bool inPlace);
-    void post(const QString &path, const QByteArray &body, const char *member);
+    void post(const QString &path, const QByteArray &body, const char *member,
+              int timeoutMs = RequestTimeoutMs);
     // POST /api/services/<domain>/<service> with Dash::jsonBody(payload) (C3)
     void callService(const QString &domain, const QString &service,
                      const QVariantMap &payload, const char *member);
@@ -197,6 +231,9 @@ private:
     bb::cascades::Page *makePage(const char *asset); // page from a QML asset
     // C9: entity ids of visible dashboards (m_wanted), from the layout
     void applyWanted();
+    // Assist helpers
+    void setAssistBusy(bool busy);
+    QString selectedAgentId() const;
 
     QNetworkAccessManager m_nam;
     bb::cascades::ArrayDataModel *m_model;
@@ -264,6 +301,18 @@ private:
     // after the server confirms it
     QString m_loginUrlPending;
     QString m_loginTokenPending;
+
+    // --- Assist (step 3) -----------------------------------------------------
+    bb::cascades::ArrayDataModel *m_assistModel;
+    QString m_assistConversationId; // continue the chat when non-empty
+    bool m_assistBusy;              // waiting for /api/conversation/process
+    QVariantList m_pipelines;       // [{id, name, agent_id}]
+    QString m_preferredPipelineId;  // the server's preferred pipeline
+    QString m_pipelineId;           // selected ("" = preferred), persisted
+    HaWs *m_pipelineWs;             // one-shot ws for the pipeline list
+    bool m_pipelineFetching;
+    int m_assistTabIndex;           // for openAssist(); -1 while absent
+    QPointer<bb::cascades::Page> m_assistPage; // for the pipeline DropDown
 };
 
 #endif

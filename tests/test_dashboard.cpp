@@ -893,6 +893,59 @@ static void test_wanted_entities()
     check("empty layout -> empty set", Dash::wantedEntities(QVariantList()).isEmpty());
 }
 
+static void test_assist()
+{
+    std::printf("== assist helpers (step 3) ==\n");
+
+    // real response shape (probed against the user's server)
+    QVariantMap plain;
+    plain["speech"] = QString::fromUtf8("Готово. Яркость 30 %.");
+    QVariantMap speech;
+    speech["plain"] = QVariant(plain);
+    QVariantMap response;
+    response["speech"] = QVariant(speech);
+    QVariantMap root;
+    root["response"] = QVariant(response);
+    root["conversation_id"] = "01M95VYZC4C455WGN6M2DXMAMP";
+
+    QString cid;
+    check("speech extracted", Dash::assistSpeech(root, &cid)
+          == QString::fromUtf8("Готово. Яркость 30 %."));
+    check("conversation id kept", cid == "01M95VYZC4C455WGN6M2DXMAMP");
+
+    // error response still carries speech; empty cid must not overwrite
+    QVariantMap plain2;
+    plain2["speech"] = "Sorry, I couldn't understand that";
+    QVariantMap speech2;
+    speech2["plain"] = QVariant(plain2);
+    QVariantMap response2;
+    response2["speech"] = QVariant(speech2);
+    QVariantMap root2;
+    root2["response"] = QVariant(response2);
+    cid = "previous";
+    check("error speech extracted", Dash::assistSpeech(root2, &cid)
+          == "Sorry, I couldn't understand that");
+    check("empty cid keeps the old one", cid == "previous");
+
+    // pipeline rows: conversation_engine becomes agent_id
+    QVariantMap p1;
+    p1["id"] = "01ka4m4qh2f12g9jfea8cy2g8r";
+    p1["name"] = "Home Assistant";
+    p1["conversation_engine"] = "conversation.home_assistant";
+    QVariantMap p2;
+    p2["id"] = "01m4x3xhrq1jvby1n5sezy6mnn";
+    p2["name"] = "Mistral";
+    p2["conversation_engine"] = "conversation.mistral_conversation";
+    QVariantMap result;
+    result["pipelines"] = QVariantList() << QVariant(p1) << QVariant(p2);
+    result["preferred_pipeline"] = "01m4x3xhrq1jvby1n5sezy6mnn";
+    const QList<QVariantMap> rows = Dash::pipelineRows(result);
+    check("pipeline rows", rows.size() == 2
+          && rows.at(0).value("name").toString() == "Home Assistant"
+          && rows.at(0).value("agent_id").toString() == "conversation.home_assistant"
+          && rows.at(1).value("id").toString() == "01m4x3xhrq1jvby1n5sezy6mnn");
+}
+
 int main()
 {
     test_buildRows();
@@ -912,6 +965,7 @@ int main()
     test_format_state();
     test_icon_assets_domain();
     test_wanted_entities();
+    test_assist();
     test_ws_framing();
     std::printf("\n%s\n", g_failed ? "TESTS FAILED" : "all tests passed");
     return g_failed ? 1 : 0;

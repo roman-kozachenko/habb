@@ -20,6 +20,8 @@
 #include <bb/cascades/TabbedPane>
 #include <bb/cascades/NavigationPane>
 #include <bb/cascades/QmlDocument>
+#include <bb/cascades/DropDown>
+#include <bb/cascades/Option>
 #include <bb/data/JsonDataAccess>
 
 #include <QSignalMapper>
@@ -32,9 +34,6 @@ using bb::data::JsonDataAccess;
 static const int TodoRefreshDelayMs = 600;
 // reload the layout from the server at most this often (ms)
 static const qint64 LayoutCacheTtlMs = 6 * 3600 * 1000;
-// C6: no REST request hangs forever — abort() turns the reply into an error
-// the existing handlers already understand.
-static const int RequestTimeoutMs = 20 * 1000;
 
 // Where the login flow persists the credentials (the app's data directory,
 // survives updates).
@@ -115,6 +114,11 @@ HaClient::HaClient(QObject *parent)
     , m_lightBrightness(-1)
     , m_pendingLightPct(-1)
     , m_lightDebounce(0)
+    , m_assistModel(new ArrayDataModel(this))
+    , m_assistBusy(false)
+    , m_pipelineWs(0)
+    , m_pipelineFetching(false)
+    , m_assistTabIndex(-1)
 {
     qsrand(static_cast<uint>(QDateTime::currentMSecsSinceEpoch() & 0x7fffffff));
     connect(this, SIGNAL(dashboardsChanged()), this, SLOT(rebuildTabs()));
@@ -408,6 +412,26 @@ void HaClient::rebuildTabs()
                             page->findChild<QObject *>(QLatin1String("itemSheet")));
     }
 
+    // the Assist tab (step 3): chat with the HA conversation agents
+    {
+        Page *page = makePage("asset:///AssistPage.qml");
+        if (page) {
+            m_assistPage = page;
+            Tab *tab = Tab::create();
+            tab->setTitle(QLatin1String("Assist"));
+            tab->setImageSource(QUrl(Dash::iconAssetForMdi(
+                    QLatin1String("mdi:comment-processing-outline"))));
+            tab->setContent(page);
+            if (!page->parent())
+                page->setParent(tab);
+            m_assistTabIndex = m_pane->count();
+            m_pane->add(tab);
+            rebuildPipelineMenu();
+        } else {
+            m_assistTabIndex = -1;
+        }
+    }
+
     if (m_pane->count() > 0)
         m_pane->setActiveTab(m_pane->at(0));
 }
@@ -433,10 +457,12 @@ void HaClient::setLoginError(const QString &error)
 void HaClient::init()
 {
     QString url, token, error;
+    m_pipelineId = settingsValue(QLatin1String("pipeline"));
     if (loadCreds(&url, &token, &error)) {
         qDebug() << "habb: creds loaded, url=" << url;
         setLoggedIn(true);
         refresh();
+        fetchPipelines();
     } else {
         qDebug() << "habb: init -> login sheet (" << error << ")";
         setLoggedIn(false); // C++ opens the login sheet
@@ -480,6 +506,7 @@ void HaClient::onLoginReply()
         setLoggedIn(true);
         setStatus(QLatin1String("logged in"));
         refresh();
+        fetchPipelines();
     } else if (status.toInt() == 401) {
         setLoginError(QLatin1String("Invalid token (401)"));
     } else {
@@ -784,7 +811,8 @@ void HaClient::callService(const QString &domain, const QString &service,
          Dash::jsonBody(payload), member);
 }
 
-void HaClient::post(const QString &path, const QByteArray &body, const char *member)
+void HaClient::post(const QString &path, const QByteArray &body, const char *member,
+                    int timeoutMs)
 {
     qDebug() << "habb: post" << (m_url + path);
     QNetworkRequest request(QUrl(m_url + path));
@@ -792,7 +820,7 @@ void HaClient::post(const QString &path, const QByteArray &body, const char *mem
     request.setRawHeader("Content-Type", "application/json");
     QNetworkReply *reply = m_nam.post(request, body);
     sslIgnore(reply);
-    watchReply(reply, RequestTimeoutMs);
+    watchReply(reply, timeoutMs);
     connect(reply, SIGNAL(finished()), this, member);
 }
 
@@ -1371,4 +1399,230 @@ void HaClient::onFlowFinishReply()
     }
     setTodoStatus(QLatin1String("list created"));
     afterTodoMutation();
+}
+
+// --- Assist (step 3) ---------------------------------------------------------
+
+void HaClient::setAssistBusy(bool busy)
+{
+    if (m_assistBusy != busy) {
+        m_assistBusy = busy;
+        emit assistBusyChanged();
+    }
+}
+
+// The agent id for /api/conversation/process: the selected pipeline's
+// conversation engine; empty = the server's preferred pipeline (no agent_id).
+QString HaClient::selectedAgentId() const
+{
+    if (m_pipelineId.isEmpty() || m_pipelineId == m_preferredPipelineId)
+        return QString();
+    for (int i = 0; i < m_pipelines.size(); ++i) {
+        const QVariantMap p = m_pipelines.at(i).toMap();
+        if (p.value(QLatin1String("id")).toString() == m_pipelineId)
+            return p.value(QLatin1String("agent_id")).toString();
+    }
+    return QString();
+}
+
+void HaClient::assistSend(const QString &textIn)
+{
+    const QString text = textIn.trimmed();
+    if (text.isEmpty() || m_assistBusy) {
+        return;
+    }
+    QVariantMap row;
+    row[QLatin1String("role")] = QLatin1String("user");
+    row[QLatin1String("text")] = text;
+    m_assistModel->append(QVariant(row));
+    setAssistBusy(true);
+
+    QVariantMap payload;
+    payload[QLatin1String("text")] = text;
+    if (!m_assistConversationId.isEmpty())
+        payload[QLatin1String("conversation_id")] = m_assistConversationId;
+    const QString agentId = selectedAgentId();
+    if (!agentId.isEmpty())
+        payload[QLatin1String("agent_id")] = agentId;
+    // LLM agents can think for a while: 90 s instead of the 20 s default
+    post(QLatin1String("/api/conversation/process"), Dash::jsonBody(payload),
+         SLOT(onAssistReply()), 90 * 1000);
+}
+
+void HaClient::onAssistReply()
+{
+    QNetworkReply *reply = qobject_cast<QNetworkReply *>(sender());
+    if (!reply)
+        return;
+    reply->deleteLater();
+    setAssistBusy(false);
+
+    QString text;
+    if (reply->error() != QNetworkReply::NoError) {
+        text = QString::fromLatin1("request failed: %1").arg(reply->errorString());
+    } else {
+        JsonDataAccess jda;
+        const QVariantMap root = jda.load(reply).toMap();
+        if (jda.hasError()) {
+            text = QLatin1String("bad response: ") + jda.error().errorMessage();
+        } else {
+            text = Dash::assistSpeech(root, &m_assistConversationId);
+            if (text.isEmpty())
+                text = QLatin1String("(empty answer)");
+        }
+    }
+    QVariantMap row;
+    row[QLatin1String("role")] = QLatin1String("assistant");
+    row[QLatin1String("text")] = text;
+    m_assistModel->append(QVariant(row));
+}
+
+void HaClient::assistNewChat()
+{
+    m_assistModel->clear();
+    m_assistConversationId.clear();
+}
+
+void HaClient::selectPipeline(const QString &id)
+{
+    if (m_pipelineId == id)
+        return;
+    m_pipelineId = id;
+    settingsSetValue(QLatin1String("pipeline"), id);
+    // a conversation belongs to one agent: switching resets the chat
+    m_assistConversationId.clear();
+    emit pipelinesChanged();
+}
+
+void HaClient::openAssist()
+{
+    if (m_pane && m_assistTabIndex >= 0 && m_assistTabIndex < m_pane->count())
+        m_pane->setActiveTab(m_pane->at(m_assistTabIndex));
+}
+
+// One-shot websocket fetch of the pipeline list (the pipelines are only
+// reachable over the websocket, not REST).
+void HaClient::fetchPipelines()
+{
+    if (m_url.isEmpty() || m_pipelineFetching)
+        return;
+    m_pipelineFetching = true;
+    if (!m_pipelineWs) {
+        m_pipelineWs = new HaWs(this);
+        connect(m_pipelineWs, SIGNAL(opened()), this, SLOT(onPipelineWsOpened()));
+        connect(m_pipelineWs, SIGNAL(message(QString)),
+                this, SLOT(onPipelineWsMessage(QString)));
+        connect(m_pipelineWs, SIGNAL(failed(QString)),
+                this, SLOT(onPipelineWsFailed(QString)));
+    }
+    m_pipelineWs->start(m_url, m_token);
+}
+
+void HaClient::onPipelineWsOpened()
+{
+    QVariantMap auth;
+    auth[QLatin1String("type")] = QLatin1String("auth");
+    auth[QLatin1String("access_token")] = m_token;
+    m_pipelineWs->sendText(QString::fromUtf8(Dash::jsonBody(auth)));
+}
+
+void HaClient::onPipelineWsMessage(const QString &jsonIn)
+{
+    JsonDataAccess jda;
+    QByteArray raw = jsonIn.toUtf8();
+    QBuffer buffer(&raw);
+    buffer.open(QIODevice::ReadOnly);
+    const QVariantMap msg = jda.load(&buffer).toMap();
+    const QString type = msg.value(QLatin1String("type")).toString();
+
+    if (type == QLatin1String("auth_required")) {
+        onPipelineWsOpened();
+        return;
+    }
+    if (type == QLatin1String("auth_ok")) {
+        QVariantMap cmd;
+        cmd[QLatin1String("id")] = 1;
+        cmd[QLatin1String("type")] = QLatin1String("assist_pipeline/pipeline/list");
+        m_pipelineWs->sendText(QString::fromUtf8(Dash::jsonBody(cmd)));
+        return;
+    }
+    if (type == QLatin1String("auth_invalid")) {
+        onPipelineWsFailed(QLatin1String("token rejected by HA"));
+        return;
+    }
+    if (type != QLatin1String("result") || !msg.value(QLatin1String("success")).toBool())
+        return;
+
+    const QVariantMap result = msg.value(QLatin1String("result")).toMap();
+    QList<QVariantMap> rows = Dash::pipelineRows(result);
+    m_preferredPipelineId = result.value(QLatin1String("preferred_pipeline")).toString();
+    // drop a saved selection that no longer exists
+    if (!m_pipelineId.isEmpty()) {
+        bool exists = false;
+        for (int i = 0; i < rows.size(); ++i) {
+            if (rows.at(i).value(QLatin1String("id")).toString() == m_pipelineId) {
+                exists = true;
+                break;
+            }
+        }
+        if (!exists) {
+            m_pipelineId.clear();
+            settingsSetValue(QLatin1String("pipeline"), QString());
+        }
+    }
+    m_pipelines.clear();
+    for (int i = 0; i < rows.size(); ++i)
+        m_pipelines.append(QVariant(rows.at(i)));
+    m_pipelineFetching = false;
+    m_pipelineWs->stop();
+    emit pipelinesChanged();
+}
+
+void HaClient::onPipelineWsFailed(const QString &error)
+{
+    m_pipelineFetching = false;
+    if (m_pipelineWs)
+        m_pipelineWs->stop();
+    qDebug() << "habb: pipeline list failed:" << error;
+    setStatus(QLatin1String("assistant list failed: ") + error);
+}
+
+// Refill the Assist page's DropDown from m_pipelines; keeps the saved
+// selection (falls back to the preferred pipeline).
+void HaClient::rebuildPipelineMenu()
+{
+    Page *page = m_assistPage.data();
+    if (!page)
+        return;
+    DropDown *dd = page->findChild<DropDown *>(QLatin1String("pipelineDropDown"));
+    if (!dd)
+        return;
+    QObject::disconnect(dd, SIGNAL(selectedIndexChanged(int)),
+                        this, SLOT(onPipelineSelected(int)));
+    dd->removeAll();
+    int selected = 0;
+    for (int i = 0; i < m_pipelines.size(); ++i) {
+        const QVariantMap p = m_pipelines.at(i).toMap();
+        const QString id = p.value(QLatin1String("id")).toString();
+        // DropDown has no addOption(): the options list property is
+        // QDeclarativeListProperty, so the option is parented to the DropDown
+        // and added through the plain add() slot
+        Option *option = Option::create()
+                .text(p.value(QLatin1String("name")).toString())
+                .value(id).parent(dd);
+        dd->add(option);
+        if (id == (m_pipelineId.isEmpty() ? m_preferredPipelineId : m_pipelineId))
+            selected = i;
+    }
+    dd->setSelectedIndex(selected);
+    connect(dd, SIGNAL(selectedIndexChanged(int)),
+            this, SLOT(onPipelineSelected(int)));
+}
+
+void HaClient::onPipelineSelected(int index)
+{
+    if (index < 0 || index >= m_pipelines.size())
+        return;
+    selectPipeline(m_pipelines.at(index).toMap()
+                   .value(QLatin1String("id")).toString());
 }

@@ -118,6 +118,18 @@ QList<QPair<QString, QString> > cardEntities(const QVariantMap &card);
 // dashboard.cpp so the host tests can exercise it.
 QByteArray jsonBody(const QVariantMap &payload);
 
+// --- assist (step 3) ---------------------------------------------------------
+
+// Parse a /api/conversation/process response: returns the speech text
+// ("" when the answer carries none) and the conversation id to continue
+// with (may stay unchanged/empty).
+QString assistSpeech(const QVariantMap &root, QString *conversationId);
+
+// assist_pipeline/pipeline/list result -> rows [{id, name, agent_id}]
+// (agent_id = the pipeline's conversation_engine, passed as agent_id to
+// /api/conversation/process; empty when the pipeline has no engine).
+QList<QVariantMap> pipelineRows(const QVariantMap &result);
+
 // --- websocket config responses (C4) ----------------------------------------
 
 // lovelace/config responses arrive in any order; the request id (firstId +

@@ -89,6 +89,35 @@ QByteArray jsonBody(const QVariantMap &payload)
     return out;
 }
 
+// --- assist (step 3) -----------------------------------------------------------
+
+QString assistSpeech(const QVariantMap &root, QString *conversationId)
+{
+    const QString cid = root.value(QLatin1String("conversation_id")).toString();
+    if (!cid.isEmpty())
+        *conversationId = cid;
+    const QVariantMap response = root.value(QLatin1String("response")).toMap();
+    return response
+            .value(QLatin1String("speech")).toMap()
+            .value(QLatin1String("plain")).toMap()
+            .value(QLatin1String("speech")).toString();
+}
+
+QList<QVariantMap> pipelineRows(const QVariantMap &result)
+{
+    QList<QVariantMap> rows;
+    const QList<QVariant> pipelines = result.value(QLatin1String("pipelines")).toList();
+    for (int i = 0; i < pipelines.size(); ++i) {
+        const QVariantMap p = pipelines.at(i).toMap();
+        QVariantMap row;
+        row[QLatin1String("id")] = p.value(QLatin1String("id"));
+        row[QLatin1String("name")] = p.value(QLatin1String("name"));
+        row[QLatin1String("agent_id")] = p.value(QLatin1String("conversation_engine"));
+        rows.append(row);
+    }
+    return rows;
+}
+
 // --- websocket config responses (C4) -----------------------------------------
 
 QList<QVariantMap> orderedConfigs(const QHash<int, QVariantMap> &byId,
@@ -124,6 +153,8 @@ QString iconAssetForMdi(const QString &mdi)
         return prefix + QLatin1String("map.png");
     if (mdi.startsWith(QLatin1String("mdi:format-list-checks")))
         return prefix + QLatin1String("format-list-checks.png");
+    if (mdi == QLatin1String("mdi:comment-processing-outline"))
+        return prefix + QLatin1String("comment-processing-outline.png");
     return prefix + QLatin1String("home-assistant.png");
 }
 
