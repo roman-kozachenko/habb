@@ -33,10 +33,11 @@ QTQUICK_ONLY = [
      'Cascades types may be shadowed'),
     (r"\bXmlListModel\b|\bTimer\s*\{|\bMouseArea\b|\bRectangle\b|\bImage\s*\{|\bText\s*\{",
      'visual QtQuick types cannot be mixed with Cascades; use Label/ImageView/Container'),
-    (r"\bon[A-Z][A-Za-z0-9]*Changed\s*:\s*\{?\s*$",
+    (r"\bon(?!CheckedChanged\b)[A-Z][A-Za-z0-9]*Changed\s*:\s*\{?\s*$",
      'signal handlers of a context property do not fire on an arbitrary QML '
      'object (only via Connections, which Cascades does not provide); '
-     'handle the change in C++ instead'),
+     'handle the change in C++ instead. onCheckedChanged is allowed: '
+     'checked is a real property of the declared ToggleSwitch/CheckBox.'),
 ]
 
 ALLOWED_QTQUICK_VISUALS = re.compile(

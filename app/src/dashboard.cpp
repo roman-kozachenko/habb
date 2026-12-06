@@ -89,21 +89,14 @@ QList<QVariantMap> buildRows(const QVariantList &sections,
         }
 
         const QList<QVariant> entities = section.value(QLatin1String("entities")).toList();
-        // pair the cards two per row
-        for (int i = 0; i < entities.size(); i += 2) {
-            const QVariantMap e1 = entities.at(i).toMap();
-            QVariantMap pair;
-            pair[QLatin1String("ItemType")] = QLatin1String("pair");
-            pair[QLatin1String("a")] = entityCard(e1.value(QLatin1String("entity_id")).toString(),
-                                                  e1.value(QLatin1String("name")).toString(), states);
-            if (i + 1 < entities.size()) {
-                const QVariantMap e2 = entities.at(i + 1).toMap();
-                pair[QLatin1String("b")] = entityCard(e2.value(QLatin1String("entity_id")).toString(),
-                                                      e2.value(QLatin1String("name")).toString(), states);
-            } else {
-                pair[QLatin1String("b")] = QVariantMap();
-            }
-            rows.append(pair);
+        // one flat full-width row per entity (Clock-style list)
+        for (int i = 0; i < entities.size(); ++i) {
+            const QVariantMap e = entities.at(i).toMap();
+            QVariantMap row;
+            row[QLatin1String("ItemType")] = QLatin1String("entity");
+            row[QLatin1String("e")] = entityCard(e.value(QLatin1String("entity_id")).toString(),
+                                                 e.value(QLatin1String("name")).toString(), states);
+            rows.append(row);
         }
     }
     return rows;
@@ -129,24 +122,17 @@ int applyStates(QList<QVariantMap> *rows, const QHash<QString, QVariantMap> &sta
     int changed = 0;
     for (int i = 0; i < rows->size(); ++i) {
         QVariantMap row = rows->at(i);
-        if (row.value(QLatin1String("ItemType")).toString() != QLatin1String("pair"))
+        if (row.value(QLatin1String("ItemType")).toString() != QLatin1String("entity"))
             continue;
         QVariantMap updated = row;
-        const QString slotNames[2] = { QLatin1String("a"), QLatin1String("b") };
-        bool rowChanged = false;
-        for (int k = 0; k < 2; ++k) {
-            const QVariantMap card = row.value(slotNames[k]).toMap();
-            if (card.isEmpty())
-                continue;
+        const QVariantMap card = row.value(QLatin1String("e")).toMap();
+        if (!card.isEmpty()) {
             const QVariantMap fresh = refreshCard(card, states);
             if (fresh != card) {
-                updated[slotNames[k]] = fresh;
-                rowChanged = true;
+                updated[QLatin1String("e")] = fresh;
+                rows->replace(i, updated);
+                ++changed;
             }
-        }
-        if (rowChanged) {
-            rows->replace(i, updated);
-            ++changed;
         }
     }
     return changed;

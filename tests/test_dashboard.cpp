@@ -79,29 +79,27 @@ static void test_buildRows()
 
     const QList<QVariantMap> rows = buildRows(sections, states);
 
-    // 2 headers + 1 pair (single) + 2 pairs (three lights -> 2 rows)
-    check("rows: count 5", rows.size() == 5, QString::number(rows.size()));
+    // 2 headers + 4 entity rows (one flat row per entity)
+    check("rows: count 6", rows.size() == 6, QString::number(rows.size()));
     check("rows[0]: view header", rows[0]["ItemType"] == "header"
           && rows[0]["title"] == "Климат");
-    check("rows[1]: pair with one card", rows[1]["ItemType"] == "pair"
-          && rows[1]["a"].toMap()["entity_id"] == "climate.thermostat"
-          && rows[1]["b"].toMap().isEmpty());
+    check("rows[1]: thermostat row", rows[1]["ItemType"] == "entity"
+          && rows[1]["e"].toMap()["entity_id"] == "climate.thermostat");
 
-    const QVariantMap thermostat = rows[1]["a"].toMap();
+    const QVariantMap thermostat = rows[1]["e"].toMap();
     // a card's own display name overrides the entity's friendly_name
     check("card: custom name wins", thermostat["name"] == "Термостат",
           thermostat["name"].toString());
     check("card: unit passed through", thermostat["unit"] == "°C");
     check("card: climate not toggleable", !thermostat["toggleable"].toBool());
 
-    check("rows[3]: pair of two", rows[3]["a"].toMap()["entity_id"] == "light.one"
-          && rows[3]["b"].toMap()["entity_id"] == "light.two");
-    check("rows[4]: odd light alone", rows[4]["a"].toMap()["entity_id"] == "light.three"
-          && rows[4]["b"].toMap().isEmpty());
-    check("card: light toggleable", rows[3]["a"].toMap()["toggleable"].toBool());
-    check("card: on state kept", rows[3]["a"].toMap()["state"] == "on");
-    check("card: unavailable when missing", rows[4]["a"].toMap()["state"] == "unavailable");
-    check("card: name from states", rows[4]["a"].toMap()["name"] == "Свет 3");
+    check("rows[3]/[4]: lights in order", rows[3]["e"].toMap()["entity_id"] == "light.one"
+          && rows[4]["e"].toMap()["entity_id"] == "light.two");
+    check("rows[5]: third light", rows[5]["e"].toMap()["entity_id"] == "light.three");
+    check("card: light toggleable", rows[3]["e"].toMap()["toggleable"].toBool());
+    check("card: on state kept", rows[3]["e"].toMap()["state"] == "on");
+    check("card: unavailable when missing", rows[5]["e"].toMap()["state"] == "unavailable");
+    check("card: name from states", rows[5]["e"].toMap()["name"] == "Свет 3");
 }
 
 static void test_applyStates()
@@ -135,8 +133,8 @@ static void test_applyStates()
     states2.unite(state("light.one", "on", "Свет 1"));
     states2.unite(state("light.two", "off", "Свет 2"));
     changed = applyStates(&rows, states2);
-    check("apply: one pair row changed", changed == 1, QString::number(changed));
-    check("apply: state updated", rows[1]["a"].toMap()["state"] == "on");
+    check("apply: one row changed", changed == 1, QString::number(changed));
+    check("apply: state updated", rows[1]["e"].toMap()["state"] == "on");
 
     // a sensor gains a unit
     QVariantMap secSensor;
@@ -158,15 +156,15 @@ static void test_applyStates()
     states4.unite(state("sensor.temp", "22.0", "Температура", "°C"));
     changed = applyStates(&rows, states4);
     check("apply: sensor unit+state updated", changed == 1
-          && rows[3]["a"].toMap()["state"] == "22.0"
-          && rows[3]["a"].toMap()["unit"] == "°C");
+          && rows[4]["e"].toMap()["state"] == "22.0"
+          && rows[4]["e"].toMap()["unit"] == "°C");
 
     // missing entity -> unavailable
     QHash<QString, QVariantMap> states5;
     states5.unite(state("light.one", "on", "Свет 1"));
     states5.unite(state("light.two", "off", "Свет 2"));
     applyStates(&rows, states5);
-    check("apply: gone entity -> unavailable", rows[3]["a"].toMap()["state"] == "unavailable");
+    check("apply: gone entity -> unavailable", rows[4]["e"].toMap()["state"] == "unavailable");
 }
 
 static void test_todoRows()

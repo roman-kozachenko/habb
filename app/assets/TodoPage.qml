@@ -86,6 +86,13 @@ Page {
                                         textStyle.base: SystemDefaults.TextStyles.BodyText
                                         textStyle.color: ListItemData.done ? Color.Gray : Color.Default
                                     }
+                                    Container {
+                                        // hairline separator, like the Clock lists
+                                        preferredWidth: Infinity
+                                        preferredHeight: 1
+                                        background: Color.create("#282828")
+                                        verticalAlignment: VerticalAlignment.Bottom
+                                    }
                                     gestureHandlers: [
                                         TapHandler {
                                             onTapped: {
@@ -126,18 +133,12 @@ Page {
             actions: [
                 ActionItem {
                     title: "Add item"
-                    ActionBar.placement: ActionBarPlacement.InOverflow
+                    ActionBar.placement: ActionBarPlacement.OnBar
+                    imageSource: "asset:///images/plus.png"
                     onTriggered: {
                         itemSheet.targetItem = null;
                         itemField.text = "";
                         itemSheet.open();
-                    }
-                },
-                ActionItem {
-                    title: "Refresh"
-                    ActionBar.placement: ActionBarPlacement.InOverflow
-                    onTriggered: {
-                        ha.loadTodos();
                     }
                 },
                 ActionItem {
@@ -146,23 +147,9 @@ Page {
                     onTriggered: {
                         newListSheet.open();
                     }
-                },
-                ActionItem {
-                    title: "About"
-                    ActionBar.placement: ActionBarPlacement.InOverflow
-                    onTriggered: {
-                        ha.showAbout();
-                    }
-                },
-                ActionItem {
-                    title: "Log out"
-                    ActionBar.placement: ActionBarPlacement.InOverflow
-                    onTriggered: {
-                        ha.logout();
-                        loginSheet.open();
-                    }
                 }
             ]
+
         
     attachedObjects: [
         // ---- add / edit item -------------------------------------------

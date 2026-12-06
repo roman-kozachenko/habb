@@ -9,6 +9,9 @@
     <description>Home Assistant client for BlackBerry 10: dashboards and to-do lists.</description>
     <author>roman</author>
 
+    <!-- Clock-style dark theme (VisualStyle::Dark) -->
+    <env var="CASCADES_THEME" value="dark"/>
+
     <initialWindow>
         <autoOrients>false</autoOrients>
         <aspectRatio>portrait</aspectRatio>

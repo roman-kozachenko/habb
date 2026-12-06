@@ -810,28 +810,23 @@ void HaClient::toggleCard(const QString &entityId, const QString &domain, bool o
     applyCardState(entityId, on ? "on" : "off"); // optimistic, refresh confirms
 }
 
-// Flip one card's state in the local rows/model so the UI reacts instantly.
+// Flip one entity's state in the local rows/model so the UI reacts instantly.
 void HaClient::applyCardState(const QString &entityId, const QString &state)
 {
     m_states[entityId][QLatin1String("state")] = state;
     bool changed = false;
     for (int i = 0; i < m_rows.size(); ++i) {
         const QVariantMap row = m_rows.at(i);
-        if (row.value(QLatin1String("ItemType")).toString() != QLatin1String("pair"))
+        if (row.value(QLatin1String("ItemType")).toString() != QLatin1String("entity"))
+            continue;
+        QVariantMap card = row.value(QLatin1String("e")).toMap();
+        if (card.value(QLatin1String("entity_id")).toString() != entityId)
             continue;
         QVariantMap out = row;
-        const char *sides[2] = { "a", "b" };
-        for (int s = 0; s < 2; ++s) {
-            QVariantMap card = row.value(QLatin1String(sides[s])).toMap();
-            if (card.value(QLatin1String("entity_id")).toString() == entityId) {
-                card[QLatin1String("state")] = state;
-                out[QLatin1String(sides[s])] = card;
-            }
-        }
-        if (out != row) {
-            m_rows[i] = out;
-            changed = true;
-        }
+        card[QLatin1String("state")] = state;
+        out[QLatin1String("e")] = card;
+        m_rows[i] = out;
+        changed = true;
     }
     if (changed)
         syncModel(m_model, m_rows, true);
