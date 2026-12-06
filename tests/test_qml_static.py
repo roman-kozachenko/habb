@@ -44,6 +44,9 @@ QTQUICK_ONLY = [
      'layoutProperties, not a child object: write '
      '"layoutProperties: StackLayoutProperties { spaceQuota: 1 }" '
      '(a bare child object fails the QML load and the page is dropped)'),
+    (r"\bemptyText\s*:",
+     'ListView has no emptyText in this runtime (device log: "Cannot assign '
+     'to non-existent property"); overlay a Label driven by a C++ property'),
     (r"\bQt\.binding\s*\(",
      'Qt.binding does not exist in Cascades QML 1.2 (device log: '
      '"Qt.binding [undefined] is not a function"): re-sync the property '

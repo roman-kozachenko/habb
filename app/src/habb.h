@@ -50,6 +50,8 @@ public:
     Q_INVOKABLE bb::cascades::ArrayDataModel *dashboardModel(int index) const;
     Q_INVOKABLE QString dashboardTitleAt(int index) const;
     Q_PROPERTY(bb::cascades::ArrayDataModel *todoModel READ todoModel CONSTANT)
+    // U12: the open todo list has no items ("No items yet" overlay)
+    Q_PROPERTY(bool todoEmpty READ todoEmpty NOTIFY todoListsChanged)
     // Assist chat bubbles: [{role: "user"|"assistant", text}]
     Q_PROPERTY(bb::cascades::ArrayDataModel *assistModel READ assistModel CONSTANT)
     Q_PROPERTY(bool assistBusy READ assistBusy NOTIFY assistBusyChanged)
@@ -93,6 +95,7 @@ public:
     explicit HaClient(QObject *parent = 0);
 
     bb::cascades::ArrayDataModel *todoModel();
+    bool todoEmpty() const { return m_todoRows.isEmpty(); }
     bb::cascades::ArrayDataModel *assistModel() { return m_assistModel; }
     bool assistBusy() const { return m_assistBusy; }
     QVariantList pipelines() const { return m_pipelines; }
@@ -251,8 +254,9 @@ private:
     void rebuildDashModels(bool allowInPlace);
     void applyStatesToDashboards(const QHash<QString, QVariantMap> &delta);
     void syncModel(bb::cascades::ArrayDataModel *model, const QList<QVariantMap> &rows, bool inPlace);
-    void post(const QString &path, const QByteArray &body, const char *member,
-              int timeoutMs = RequestTimeoutMs);
+    // returns the reply so a caller can tag it (C5: todo load generation)
+    QNetworkReply *post(const QString &path, const QByteArray &body,
+                        const char *member, int timeoutMs = RequestTimeoutMs);
     // POST /api/services/<domain>/<service> with Dash::jsonBody(payload) (C3)
     void callService(const QString &domain, const QString &service,
                      const QVariantMap &payload, const char *member);
@@ -308,6 +312,7 @@ private:
 
     QHash<QString, QList<QVariantMap> > m_todoItems;
     int m_pendingTodoLists;
+    int m_todoGeneration; // C5: bumped on every loadTodos; stale replies are dropped
     bool m_todoReloadPending;
     bool m_todoLoadedOnce; // todo items fetched at least once this session
     QString m_newListFlowId;

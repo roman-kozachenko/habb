@@ -523,6 +523,8 @@ QList<QVariantMap> buildTodoRows(const QVariantList &entities,
                                  const QHash<QString, QList<QVariantMap> > &items)
 {
     QList<QVariantMap> rows;
+    QList<QVariantMap> doneRows;
+    int doneCount = 0;
     for (int e = 0; e < entities.size(); ++e) {
         const QVariantMap entity = entities.at(e).toMap();
         const QString entityId = entity.value(QLatin1String("entity_id")).toString();
@@ -547,8 +549,23 @@ QList<QVariantMap> buildTodoRows(const QVariantList &entities,
             row[QLatin1String("due")] = due;
             row[QLatin1String("done")] =
                     item.value(QLatin1String("status")).toString() == QLatin1String("completed");
-            rows.append(row);
+            // U9: active items first, completed grouped under a header row
+            if (row.value(QLatin1String("done")).toBool()) {
+                ++doneCount;
+                doneRows.append(row);
+            } else {
+                rows.append(row);
+            }
         }
+    }
+    if (doneCount > 0) {
+        QVariantMap header;
+        header[QLatin1String("ItemType")] = QLatin1String("todoheader");
+        header[QLatin1String("summary")] = QLatin1String("Completed");
+        header[QLatin1String("count")] = doneCount;
+        rows.append(header);
+        for (int i = 0; i < doneRows.size(); ++i)
+            rows.append(doneRows.at(i));
     }
     return rows;
 }

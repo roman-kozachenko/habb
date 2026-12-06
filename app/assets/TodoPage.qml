@@ -18,6 +18,18 @@ Page {
                     textStyle.color: Color.Gray
                 }
 
+                // U12: shown when the list has no items at all. NB: ListView
+                // has no emptyText in this runtime (device log: "Cannot
+                // assign to non-existent property"), so it is a Label driven
+                // by the todoEmpty property.
+                Label {
+                    visible: ha.todoEmpty
+                    text: "No items yet"
+                    textStyle.base: SystemDefaults.TextStyles.BodyText
+                    textStyle.color: Color.Gray
+                    horizontalAlignment: HorizontalAlignment.Center
+                }
+
                 ListView {
                     id: todoList
                     dataModel: ha.todoModel
@@ -25,6 +37,22 @@ Page {
                     verticalAlignment: VerticalAlignment.Fill
 
                     listItemComponents: [
+                        // U9: the "Completed" group header (no background,
+                        // like the other section headers)
+                        ListItemComponent {
+                            type: "todoheader"
+                            Container {
+                                preferredWidth: Infinity
+                                topPadding: 26
+                                bottomPadding: 12
+                                leftPadding: 10
+                                Label {
+                                    text: ListItemData.summary + " (" + ListItemData.count + ")"
+                                    textStyle.base: SystemDefaults.TextStyles.BodyText
+                                    textStyle.fontWeight: FontWeight.Bold
+                                }
+                            }
+                        },
                         ListItemComponent {
                             type: ""
                             Container {
@@ -43,10 +71,11 @@ Page {
                                     preferredWidth: Infinity
                                     leftPadding: 10
                                     Container {
-                                        // the visible row: check + summary
+                                        // the visible row: check + summary.
+                                        // U9: 84 px for a one-line item
                                         horizontalAlignment: HorizontalAlignment.Fill
-                                        topPadding: 8
-                                        bottomPadding: 8
+                                        topPadding: 16
+                                        bottomPadding: 16
                                         layout: StackLayout {
                                             orientation: LayoutOrientation.LeftToRight
                                         }
@@ -54,9 +83,8 @@ Page {
                                         // check square (tap toggles done; the
                                         // row-level TapHandler branches on the
                                         // tap coordinate)
-                                        preferredWidth: 46
-                                        preferredHeight: 46
-                                        topMargin: 4
+                                        preferredWidth: 52
+                                        preferredHeight: 52
                                         background: ListItemData.done ? Color.create("#ffe6871e") : Color.create("#33808080")
                                         Label {
                                             horizontalAlignment: HorizontalAlignment.Center
@@ -290,11 +318,32 @@ Page {
                         textStyle.base: SystemDefaults.TextStyles.SmallText
                         textStyle.color: Color.Gray
                     }
-                    TextField {
+                    // U10в: native date picker instead of a text field. The
+                    // container keeps the objectName + `text` property
+                    // ("YYYY-MM-DD" or "") — todoOpenEditor() in C++ sets
+                    // `text` the same way it did for the old TextField.
+                    Container {
                         id: itemDueField
                         objectName: "itemDueField"
-                        hintText: "2026-12-06"
-                        inputMode: TextFieldInputMode.NumbersAndPunctuation
+                        property string text: ""
+                        DateTimePicker {
+                            id: duePicker
+                            mode: DateTimePickerMode.Date
+                            title: itemDueField.text == "" ? "no due date" : itemDueField.text
+                            value: new Date()
+                            onValueChanged: {
+                                itemDueField.text =
+                                        Qt.formatDate(duePicker.value, "yyyy-MM-dd");
+                            }
+                        }
+                        Button {
+                            visible: itemDueField.text != ""
+                            text: "Clear due date"
+                            onClicked: {
+                                itemDueField.text = "";
+                                duePicker.resetValue();
+                            }
+                        }
                     }
                 }
             }

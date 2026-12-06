@@ -104,6 +104,7 @@ HaClient::HaClient(QObject *parent)
     , m_todoModel(new ArrayDataModel(this))
     , m_dashboardIndex(0)
     , m_pendingTodoLists(0)
+    , m_todoGeneration(0)
     , m_todoLoadedOnce(false)
     , m_ws(0)
     , m_layoutFetching(false)
@@ -872,8 +873,8 @@ void HaClient::callService(const QString &domain, const QString &service,
          Dash::jsonBody(payload), member);
 }
 
-void HaClient::post(const QString &path, const QByteArray &body, const char *member,
-                    int timeoutMs)
+QNetworkReply *HaClient::post(const QString &path, const QByteArray &body,
+                              const char *member, int timeoutMs)
 {
     qDebug() << "habb: post" << (m_url + path);
     QNetworkRequest request(QUrl(m_url + path));
@@ -883,6 +884,7 @@ void HaClient::post(const QString &path, const QByteArray &body, const char *mem
     sslIgnore(reply);
     watchReply(reply, timeoutMs);
     connect(reply, SIGNAL(finished()), this, member);
+    return reply;
 }
 
 // Replace the model content: per-index when the structure is the same
@@ -997,6 +999,8 @@ void HaClient::rebuildTodoRows()
     const int before = m_todoRows.size();
     m_todoRows = Dash::buildTodoRows(entities, m_todoItems);
     syncModel(m_todoModel, m_todoRows, m_todoRows.size() == before);
+    if ((m_todoRows.isEmpty()) != (before == 0))
+        emit todoListsChanged(); // drives the todoEmpty property
 }
 
 void HaClient::getStates()
@@ -1560,6 +1564,7 @@ void HaClient::loadTodos()
     setTodoStatus(QLatin1String("loading..."));
     m_todoItems.clear();
     m_todoLoadedOnce = true;
+    ++m_todoGeneration; // C5: replies of an older load are dropped on arrival
     m_pendingTodoLists = m_todoEntities.size();
     qDebug() << "habb: loadTodos: fetching items of" << m_pendingTodoLists << "lists";
     for (int i = 0; i < m_todoEntities.size(); ++i) {
@@ -1567,8 +1572,10 @@ void HaClient::loadTodos()
                 .value(QLatin1String("entity_id")).toString();
         QVariantMap payload;
         payload[QLatin1String("entity_id")] = entityId;
-        post("/api/services/todo/get_items?return_response",
-             Dash::jsonBody(payload), SLOT(onTodoListReply()));
+        QNetworkReply *reply = post("/api/services/todo/get_items?return_response",
+                                    Dash::jsonBody(payload),
+                                    SLOT(onTodoListReply()));
+        reply->setProperty("todoGen", m_todoGeneration);
     }
 }
 
@@ -1578,6 +1585,14 @@ void HaClient::onTodoListReply()
     if (!reply)
         return;
     reply->deleteLater();
+
+    // C5: a reply from an older loadTodos generation — the item set was
+    // cleared and refetched since; do not mix stale items back in and do
+    // not touch the new load's pending counter
+    if (reply->property("todoGen").toInt() != m_todoGeneration) {
+        qDebug() << "habb: todo reply of a stale load dropped";
+        return;
+    }
 
     if (m_pendingTodoLists > 0)
         --m_pendingTodoLists;

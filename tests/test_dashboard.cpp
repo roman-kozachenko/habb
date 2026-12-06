@@ -198,13 +198,15 @@ static void test_todoRows()
     items.insert("todo.shopping", shopping);
 
     QList<QVariantMap> rows = buildTodoRows(entities, items);
-    // no header row: the page title bar carries the list name
-    check("todo: 2 item rows, no header", rows.size() == 2, QString::number(rows.size()));
-    check("todo: rows are items", rows[0]["ItemType"] == "todoitem"
-          && rows[1]["ItemType"] == "todoitem");
+    // U9: active items first, then the "Completed" header + completed items
+    check("todo: 2 item rows + completed header", rows.size() == 3, QString::number(rows.size()));
+    check("todo: active item first", rows[0]["ItemType"] == "todoitem"
+          && rows[0]["uid"] == "u1" && rows[0]["done"] == QVariant(false));
+    check("todo: completed header row", rows[1]["ItemType"] == "todoheader"
+          && rows[1]["summary"] == "Completed" && rows[1]["count"] == QVariant(1));
+    check("todo: completed item after header", rows[2]["ItemType"] == "todoitem"
+          && rows[2]["uid"] == "u2" && rows[2]["done"] == QVariant(true));
     check("todo: entity id on rows", rows[0]["entity_id"] == "todo.shopping");
-    check("todo: item done flag", rows[0]["done"] == QVariant(false)
-          && rows[1]["done"] == QVariant(true));
     // items without description/due: rows carry empty strings
     check("todo: no description by default", rows[0]["description"] == "");
     check("todo: no due by default", rows[0]["due"] == "");
@@ -230,7 +232,8 @@ static void test_todoRows()
            itemsDesc.insert("todo.shopping", QList<QVariantMap>() << i4),
            buildTodoRows(entities, itemsDesc)[0]["due"]) == QVariant("2027-01-02"));
 
-    // toggle u1 -> one row replaced, structure unchanged
+    // toggle u1 -> rows reorder (active -> completed group) but the count
+    // stays: in-place replacement, no full rebuild
     QList<QVariantMap> shopping2;
     QVariantMap j1 = i1;
     j1["status"] = "completed";
@@ -240,8 +243,11 @@ static void test_todoRows()
     QHash<QString, QList<QVariantMap> > items2;
     items2.insert("todo.shopping", shopping2);
     const int changed = applyTodoItems(&rows, entities, items2);
-    check("todo apply: item changed", changed == 1, QString::number(changed));
-    check("todo apply: now done", rows[0]["done"] == QVariant(true));
+    check("todo apply: rows replaced in place", changed == 2, QString::number(changed));
+    check("todo apply: both completed under header", rows[0]["ItemType"] == "todoheader"
+          && rows[0]["count"] == QVariant(2)
+          && rows[1]["done"] == QVariant(true)
+          && rows[2]["done"] == QVariant(true));
 
     // item added -> structural change
     QList<QVariantMap> shopping3 = shopping2;
