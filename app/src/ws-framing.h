@@ -96,6 +96,22 @@ inline bool takeServerFrame(QByteArray *buf, int *opcode, QByteArray *payload)
     return true;
 }
 
+// Sec-WebSocket-Key payload: exactly 16 bytes assembled from four 32-bit
+// words. RFC 6455 requires the header to carry base64 of 16 bytes; proxies
+// (e.g. Cloudflare) reply 400 to anything else.
+inline QByteArray clientKey(quint32 w0, quint32 w1, quint32 w2, quint32 w3)
+{
+    const quint32 words[4] = { w0, w1, w2, w3 };
+    QByteArray key(16, 0);
+    for (int i = 0; i < 4; ++i) {
+        key[4 * i + 0] = static_cast<char>((words[i] >> 24) & 0xff);
+        key[4 * i + 1] = static_cast<char>((words[i] >> 16) & 0xff);
+        key[4 * i + 2] = static_cast<char>((words[i] >> 8) & 0xff);
+        key[4 * i + 3] = static_cast<char>(words[i] & 0xff);
+    }
+    return key;
+}
+
 } // namespace WsFraming
 
 #endif

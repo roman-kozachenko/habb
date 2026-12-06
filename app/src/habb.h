@@ -35,10 +35,6 @@ class HaClient : public QObject
     Q_PROPERTY(int dashboardIndex READ dashboardIndex NOTIFY dashboardChanged)
     // [{entity_id, title}] for the add-item sheet
     Q_PROPERTY(QVariantList todoLists READ todoLists NOTIFY todoListsChanged)
-    // prefill for the edit sheet (set before editRequested() is emitted)
-    Q_PROPERTY(QString editText READ editText CONSTANT)
-    Q_PROPERTY(QString editEntity READ editEntity CONSTANT)
-    Q_PROPERTY(QString editUid READ editUid CONSTANT)
     // login flow
     Q_PROPERTY(bool loggedIn READ loggedIn NOTIFY loggedInChanged)
     Q_PROPERTY(QString loginError READ loginError NOTIFY loginErrorChanged)
@@ -54,9 +50,6 @@ public:
     QVariantList dashboards() const;
     int dashboardIndex() const;
     QVariantList todoLists() const;
-    QString editText() const;
-    QString editEntity() const { return m_editEntity; }
-    QString editUid() const { return m_editUid; }
     bool loggedIn() const { return m_loggedIn; }
     QString loginError() const { return m_loginError; }
     QString loginUrl() const { return m_lastUrl; } // prefill for the login form
@@ -82,8 +75,9 @@ public:
     Q_INVOKABLE void todoDeleteItem(const QString &entityId, const QString &uid);
     Q_INVOKABLE void todoNewList(const QString &title);
 
-    // the QML edit sheet asks for these
-    Q_INVOKABLE void editRequest(const QString &entityId, const QString &uid, const QString &text);
+    // called from main() with the root QML object so C++ can open/close the
+    // login sheet when the logged-in state changes
+    Q_INVOKABLE void attachRoot(QObject *root);
 
 signals:
     void statusChanged();
@@ -91,7 +85,6 @@ signals:
     void dashboardChanged();
     void dashboardsChanged();
     void todoListsChanged();
-    void editRequested();
     void loggedInChanged();
     void loginErrorChanged();
 
@@ -127,6 +120,7 @@ private:
     void post(const QString &path, const QByteArray &body, const char *member);
     void fetchAllTodoItems();
     void afterTodoMutation();
+    void updateLoginSheet(); // open when logged out, close when logged in
 
     QNetworkAccessManager m_nam;
     bb::cascades::ArrayDataModel *m_model;
@@ -161,9 +155,9 @@ private:
     bool m_todoReloadPending;
     QString m_newListFlowId;
     QString m_newListTitle;
-    QString m_editEntity;
-    QString m_editUid;
-    QString m_editText;
+
+    // root QML object, set by attachRoot(); used to open/close the login sheet
+    QObject *m_root;
 
     bool m_loggedIn;
     QString m_loginError;

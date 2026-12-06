@@ -25,6 +25,7 @@ rm -f "$ROOT/app/assets/dashboards.json"
 
 echo "== host tests (python) =="
 python3 "$ROOT/tests/run-tests.py"
+python3 "$ROOT/tests/test_qml_static.py"
 
 # one-time: build the image with host Qt 4 for the C++ tests
 if ! docker image inspect "$TESTIMAGE" >/dev/null 2>&1; then

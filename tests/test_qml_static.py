@@ -1,0 +1,83 @@
+#!/usr/bin/env python3
+"""Static checks for Cascades QML that a host build can actually run.
+
+There is no Cascades engine on the host, so property/type errors inside
+Cascades types cannot be fully verified here (the device engine is the only
+complete checker).  But every startup crash so far came from one class:
+QtQuick-only constructs that do not exist in bb.cascades QML
+(TapGestureHandler, Connections, echoMode/TextInput, ...).  This test
+blacklists them so they never reach the device again.
+
+Run as part of scripts/build.sh.
+"""
+import os
+import re
+import sys
+
+ASSETS = os.path.join(os.path.dirname(__file__), "..", "app", "assets")
+
+# QtQuick 1.x-only constructs that are not part of bb.cascades 1.2.
+# Each entry: (regex, human explanation for the fix).
+QTQUICK_ONLY = [
+    (r"\bConnections\s*\{",
+     'Connections is a QtQuick type; in Cascades QML drive the UI from C++ '
+     '(objectName + QMetaObject::invokeMethod) or refill models on open'),
+    (r"\bTapGestureHandler\b",
+     'the Cascades gesture handler is called TapHandler'),
+    (r"\bechoMode\s*:",
+     'echoMode is QtQuick TextInput; use inputMode: TextFieldInputMode.Password'),
+    (r"\bTextInput\b",
+     'TextInput is a QtQuick type'),
+    (r"\bimport\s+QtQuick\b",
+     'importing QtQuick into Cascades QML is not supported; '
+     'Cascades types may be shadowed'),
+    (r"\bXmlListModel\b|\bTimer\s*\{|\bMouseArea\b|\bRectangle\b|\bImage\s*\{|\bText\s*\{",
+     'visual QtQuick types cannot be mixed with Cascades; use Label/ImageView/Container'),
+    (r"\bon[A-Z][A-Za-z0-9]*Changed\s*:\s*\{?\s*$",
+     'signal handlers of a context property do not fire on an arbitrary QML '
+     'object (only via Connections, which Cascades does not provide); '
+     'handle the change in C++ instead'),
+]
+
+ALLOWED_QTQUICK_VISUALS = re.compile(
+    r"^(\s*(?:\/\/.*)?$)")  # a line with a banned visual type must be a comment
+
+
+def find_assets():
+    out = []
+    for root, _dirs, files in os.walk(ASSETS):
+        for name in files:
+            if name.endswith(".qml"):
+                out.append(os.path.join(root, name))
+    return sorted(out)
+
+
+def main():
+    files = find_assets()
+    if not files:
+        print("FAIL: no .qml assets found under", ASSETS)
+        return 1
+    errors = []
+    for path in files:
+        with open(path, "r", encoding="utf-8") as f:
+            lines = f.readlines()
+        for lineno, line in enumerate(lines, 1):
+            stripped = line.strip()
+            if stripped.startswith("//") or stripped.startswith("*"):
+                continue
+            for pattern, hint in QTQUICK_ONLY:
+                if re.search(pattern, line):
+                    errors.append("%s:%d: %s\n    found: %s"
+                                  % (os.path.relpath(path, ASSETS), lineno,
+                                     hint, stripped))
+    if errors:
+        print("FAIL: QtQuick-only constructs found in Cascades QML:")
+        for e in errors:
+            print("  " + e)
+        return 1
+    print("QML static check ok (%d file(s))" % len(files))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

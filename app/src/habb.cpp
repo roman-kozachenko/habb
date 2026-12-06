@@ -5,6 +5,8 @@
 #include <QTimer>
 #include <QDateTime>
 #include <QBuffer>
+#include <QMetaObject>
+#include <QDebug>
 #include <QNetworkRequest>
 
 #include <bb/data/JsonDataAccess>
@@ -28,6 +30,7 @@ HaClient::HaClient(QObject *parent)
     , m_wsNextId(1)
     , m_wsPending(0)
     , m_loggedIn(false)
+    , m_root(0)
 {
     qsrand(static_cast<uint>(QDateTime::currentMSecsSinceEpoch() & 0x7fffffff));
 }
@@ -58,8 +61,6 @@ QVariantList HaClient::todoLists() const
 {
     return m_todoEntities;
 }
-
-QString HaClient::editText() const { return m_editText; }
 
 void HaClient::setStatus(const QString &status)
 {
@@ -124,6 +125,9 @@ bool HaClient::loadCreds(QString *url, QString *token, QString *error)
         *token = m_token;
         return true;
     }
+    qDebug() << "habb: loadCreds store=" << credsStorePath()
+             << "cwd=" << QDir::currentPath()
+             << "home=" << QDir::homePath();
     if (parseCredsFile(credsStorePath(), url, token)) {
         m_url = *url;
         m_token = *token;
@@ -139,6 +143,8 @@ bool HaClient::loadCreds(QString *url, QString *token, QString *error)
         return true;
     }
     *error = QLatin1String("not logged in");
+    qDebug() << "habb: no creds, bundled exists="
+             << QFile::exists(QDir::currentPath() + QLatin1String("/app/native/assets/creds.yaml"));
     return false;
 }
 
@@ -150,6 +156,23 @@ void HaClient::setLoggedIn(bool on)
     }
     if (on)
         setLoginError(QString());
+    updateLoginSheet();
+}
+
+void HaClient::attachRoot(QObject *root)
+{
+    m_root = root;
+    updateLoginSheet();
+}
+
+void HaClient::updateLoginSheet()
+{
+    if (!m_root)
+        return;
+    QObject *sheet = m_root->findChild<QObject*>("loginSheet");
+    if (!sheet)
+        return;
+    QMetaObject::invokeMethod(sheet, m_loggedIn ? "close" : "open");
 }
 
 void HaClient::setLoginError(const QString &error)
@@ -164,10 +187,12 @@ void HaClient::init()
 {
     QString url, token, error;
     if (loadCreds(&url, &token, &error)) {
+        qDebug() << "habb: creds loaded, url=" << url;
         setLoggedIn(true);
         refresh();
     } else {
-        setLoggedIn(false); // QML opens the login sheet
+        qDebug() << "habb: init -> login sheet (" << error << ")";
+        setLoggedIn(false); // C++ opens the login sheet
     }
 }
 
@@ -463,6 +488,7 @@ void HaClient::sslIgnore(QNetworkReply *reply)
 
 void HaClient::post(const QString &path, const QByteArray &body, const char *member)
 {
+    qDebug() << "habb: post" << (m_url + path);
     QNetworkRequest request(QUrl(m_url + path));
     request.setRawHeader("Authorization", "Bearer " + m_token.toUtf8());
     request.setRawHeader("Content-Type", "application/json");
@@ -527,6 +553,7 @@ void HaClient::selectDashboard(int index)
 
 void HaClient::getStates()
 {
+    qDebug() << "habb: getStates" << (m_url + "/api/states");
     QNetworkRequest request(QUrl(m_url + "/api/states"));
     request.setRawHeader("Authorization", "Bearer " + m_token.toUtf8());
     QNetworkReply *reply = m_nam.get(request);
@@ -713,6 +740,7 @@ void HaClient::todoAddItem(const QString &entityId, const QString &summary)
 
 void HaClient::todoToggle(const QString &entityId, const QString &uid, bool done)
 {
+    qDebug() << "habb: todoToggle" << entityId << uid << done;
     const QString body = QString::fromLatin1("{\"entity_id\":\"%1\",\"item\":\"%2\",\"status\":\"%3\"}")
             .arg(entityId, uid, done ? QLatin1String("completed") : QLatin1String("needs_action"));
     post("/api/services/todo/update_item", body.toUtf8(), SLOT(onTodoMutationReply()));
@@ -771,14 +799,4 @@ void HaClient::onFlowFinishReply()
     }
     setTodoStatus(QLatin1String("list created"));
     afterTodoMutation();
-}
-
-// --- edit sheet -------------------------------------------------------------
-
-void HaClient::editRequest(const QString &entityId, const QString &uid, const QString &text)
-{
-    m_editEntity = entityId;
-    m_editUid = uid;
-    m_editText = text;
-    emit editRequested();
 }

@@ -369,6 +369,14 @@ static void test_ws_framing()
     ping.append(static_cast<char>(0));
     check("ping frame", WsFraming::takeServerFrame(&ping, &opcode, &payload)
           && opcode == WsFraming::OpPing);
+
+    // Sec-WebSocket-Key: base64 of exactly 16 bytes (RFC 6455; Cloudflare
+    // answers 400 to anything else)
+    const QByteArray key = WsFraming::clientKey(0x11223344u, 0x55667788u,
+                                                0x99aabbccu, 0xddeeff00u);
+    check("ws key is 16 bytes", key.size() == 16);
+    check("ws key bytes", key == QByteArray("\x11\x22\x33\x44\x55\x66\x77\x88"
+                                            "\x99\xaa\xbb\xcc\xdd\xee\xff\x00", 16));
 }
 
 int main()

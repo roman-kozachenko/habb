@@ -175,6 +175,8 @@ TabbedPane {
                     title: "Dashboards"
                     ActionBar.placement: ActionBarPlacement.InOverflow
                     onTriggered: {
+                        dashboardPickerModel.clear();
+                        dashboardPickerModel.append(ha.dashboards);
                         dashboardSheet.open();
                     }
                 },
@@ -299,8 +301,13 @@ TabbedPane {
                                             ActionItem {
                                                 title: "Edit"
                                                 onTriggered: {
-                                                    ha.editRequest(ListItemData.entity_id, ListItemData.uid,
-                                                                   ListItemData.summary);
+                                                    editSheet.targetItem = {
+                                                        "entity_id": ListItemData.entity_id,
+                                                        "uid": ListItemData.uid
+                                                    };
+                                                    editField.text = ListItemData.summary
+                                                                     ? ListItemData.summary : "";
+                                                    editSheet.open();
                                                 }
                                             }
                                             ActionItem {
@@ -389,13 +396,6 @@ TabbedPane {
                 onCreationCompleted: {
                     dashboardPickerModel.append(ha.dashboards);
                 }
-                Connections {
-                    target: ha
-                    onDashboardsChanged: {
-                        dashboardPickerModel.clear();
-                        dashboardPickerModel.append(ha.dashboards);
-                    }
-                }
             }
         },
 
@@ -466,6 +466,7 @@ TabbedPane {
         // ---- edit item ----
         Sheet {
             id: editSheet
+            property variant targetItem: null
             Page {
                 titleBar: TitleBar {
                     title: "Edit item"
@@ -478,8 +479,9 @@ TabbedPane {
                     acceptAction: ActionItem {
                         title: "Save"
                         onTriggered: {
-                            if (editField.text.length > 0)
-                                ha.todoRename(ha.editEntity, ha.editUid, editField.text);
+                            if (editSheet.targetItem && editField.text.length > 0)
+                                ha.todoRename(editSheet.targetItem.entity_id,
+                                              editSheet.targetItem.uid, editField.text);
                             editSheet.close();
                         }
                     }
@@ -498,7 +500,9 @@ TabbedPane {
                         title: "Delete item"
                         ActionBar.placement: ActionBarPlacement.InOverflow
                         onTriggered: {
-                            ha.todoDeleteItem(ha.editEntity, ha.editUid);
+                            if (editSheet.targetItem)
+                                ha.todoDeleteItem(editSheet.targetItem.entity_id,
+                                                  editSheet.targetItem.uid);
                             editSheet.close();
                         }
                     }
@@ -544,6 +548,7 @@ TabbedPane {
         // ---- login (shown at first start or after Log out) ----
         Sheet {
             id: loginSheet
+            objectName: "loginSheet"
             Page {
                 titleBar: TitleBar {
                     title: "Sign in"
@@ -576,7 +581,7 @@ TabbedPane {
                     TextField {
                         id: loginTokenField
                         hintText: "eyJ..."
-                        echoMode: TextInput.Password
+                        inputMode: TextFieldInputMode.Password
                     }
                     Label {
                         visible: ha.loginError != ""
@@ -587,24 +592,8 @@ TabbedPane {
                     }
                 }
             }
-        },
-
-        // opened from C++ when a context action asks to edit an item
-        Connections {
-            target: ha
-            onEditRequested: {
-                editField.text = ha.editText;
-                editSheet.open();
-            }
         }
     ]
-
-    onLoggedInChanged: {
-        if (ha.loggedIn)
-            loginSheet.close();
-        else
-            loginSheet.open();
-    }
 
     onCreationCompleted: {
         if (ha.loggedIn)

@@ -3,6 +3,7 @@
 
 #include <QCryptographicHash>
 #include <QDateTime>
+#include <QDebug>
 #include <QUrl>
 
 static const int HandshakeTimeoutMs = 15000;
@@ -51,6 +52,8 @@ void HaWs::start(const QString &urlIn, const QString &token)
 
     const QUrl url(wsUrl(urlIn));
     const int port = url.port(443);
+    qDebug() << "habb: ws start host=" << url.host() << "port=" << port
+             << "url=" << url.toString();
     m_timeout.start(HandshakeTimeoutMs);
     m_socket.connectToHostEncrypted(url.host(), port);
 }
@@ -84,9 +87,12 @@ void HaWs::onTimeout()
 void HaWs::onEncrypted()
 {
     // RFC 6455 accept key, though we do not verify it: TLS already
-    // authenticates the server for our purposes.
-    const QByteArray key = QByteArray::number(QDateTime::currentMSecsSinceEpoch())
-            + QByteArray("habb-habb-habb");
+    // authenticates the server for our purposes. The key must be base64 of
+    // exactly 16 bytes; anything else is rejected by some proxies with 400.
+    quint32 words[4];
+    for (int i = 0; i < 4; ++i)
+        words[i] = nextMask();
+    const QByteArray key = WsFraming::clientKey(words[0], words[1], words[2], words[3]);
     m_socket.write(handshake(m_socket.peerName(), QLatin1String("/api/websocket"),
                              key.toBase64()));
 }
