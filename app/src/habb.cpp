@@ -426,6 +426,7 @@ void HaClient::rebuildTabs()
                 page->setParent(tab);
             m_assistTabIndex = m_pane->count();
             m_pane->add(tab);
+            connect(tab, SIGNAL(triggered()), this, SLOT(focusAssistInput()));
             rebuildPipelineMenu();
         } else {
             m_assistTabIndex = -1;
@@ -1496,8 +1497,21 @@ void HaClient::selectPipeline(const QString &id)
 
 void HaClient::openAssist()
 {
-    if (m_pane && m_assistTabIndex >= 0 && m_assistTabIndex < m_pane->count())
+    if (m_pane && m_assistTabIndex >= 0 && m_assistTabIndex < m_pane->count()) {
         m_pane->setActiveTab(m_pane->at(m_assistTabIndex));
+        focusAssistInput();
+    }
+}
+
+// put the cursor into the request field so typing starts right away
+void HaClient::focusAssistInput()
+{
+    Page *page = m_assistPage.data();
+    if (!page)
+        return;
+    QObject *input = page->findChild<QObject *>(QLatin1String("assistInput"));
+    if (input)
+        QMetaObject::invokeMethod(input, "requestFocus");
 }
 
 // One-shot websocket fetch of the pipeline list (the pipelines are only

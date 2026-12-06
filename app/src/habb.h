@@ -193,6 +193,7 @@ private slots:
     void onAssistReply();      // POST /api/conversation/process result
     void onPipelineSelected(int index); // DropDown in the Assist page
     void rebuildPipelineMenu(); // refill the Assist DropDown from m_pipelines
+    void focusAssistInput();    // cursor into the Assist request field
     void onWsOpened();
     void onWsMessage(const QString &json);
     void onWsFailed(const QString &error);

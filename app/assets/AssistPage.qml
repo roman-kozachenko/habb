@@ -1,23 +1,16 @@
 import bb.cascades 1.2
 
 // Step 3, mockup 05: Assist chat. Bubbles (user right/blue, assistant
-// left/grey), "typing..." while the request runs, request field at the
-// bottom with the Send submit key, "New chat" on the bar. The assistant
-// (pipeline) is picked in the DropDown filled from C++.
+// left/grey), "typing..." while the request runs, request field pinned to
+// the bottom (DockLayout), "New chat" as a small bar button. The assistant
+// (pipeline) is picked in the DropDown filled from C++; the field gets focus
+// from C++ when the tab opens.
 Page {
     titleBar: TitleBar {
         title: "Assist"
     }
     Container {
-        layout: StackLayout {
-        }
-
-        Label {
-            visible: ha.statusBarVisible
-            text: ha.status
-            textStyle.base: SystemDefaults.TextStyles.SmallText
-            textStyle.color: Color.Gray
-            leftMargin: 20
+        layout: DockLayout {
         }
 
         // assistant (pipeline) picker; filled by HaClient::rebuildPipelineMenu
@@ -25,6 +18,7 @@ Page {
             objectName: "pipelineDropDown"
             title: "Assistant"
             horizontalAlignment: HorizontalAlignment.Fill
+            verticalAlignment: VerticalAlignment.Top
             visible: ha.pipelines.length > 1
         }
 
@@ -33,11 +27,7 @@ Page {
             dataModel: ha.assistModel
             horizontalAlignment: HorizontalAlignment.Fill
             verticalAlignment: VerticalAlignment.Fill
-            // NB: without the quota the ListView takes the whole StackLayout
-            // column and the request field ends up off-screen
-            layoutProperties: StackLayoutProperties {
-                spaceQuota: 1
-            }
+            topMargin: ha.pipelines.length > 1 ? 80 : 10
 
             listItemComponents: [
                 ListItemComponent {
@@ -77,36 +67,48 @@ Page {
             ]
         }
 
-        // "typing..." while the answer is on its way
-        Label {
-            visible: ha.assistBusy
-            text: "typing..."
-            textStyle.base: SystemDefaults.TextStyles.SmallText
-            textStyle.fontStyle: FontStyle.Italic
-            textStyle.color: Color.Gray
-            leftMargin: 20
-        }
-
-        TextField {
-            id: request
-            hintText: "Enter a request"
+        // bottom dock: typing indicator + request field, always visible
+        Container {
             horizontalAlignment: HorizontalAlignment.Fill
-            bottomMargin: 10
-            input {
-                submitKey: SubmitKey.Send
-                onSubmitted: {
-                    ha.assistSend(request.text);
-                    request.text = "";
+            verticalAlignment: VerticalAlignment.Bottom
+            layout: StackLayout {
+            }
+            leftPadding: 10
+            rightPadding: 10
+
+            Label {
+                visible: ha.assistBusy
+                text: "typing..."
+                textStyle.base: SystemDefaults.TextStyles.SmallText
+                textStyle.fontStyle: FontStyle.Italic
+                textStyle.color: Color.Gray
+                leftMargin: 10
+            }
+
+            TextField {
+                id: request
+                objectName: "assistInput"
+                hintText: "Enter a request"
+                horizontalAlignment: HorizontalAlignment.Fill
+                bottomMargin: 10
+                input {
+                    submitKey: SubmitKey.Send
+                    onSubmitted: {
+                        ha.assistSend(request.text);
+                        request.text = "";
+                    }
                 }
             }
         }
     }
 
     actions: [
+        // small regular bar button (the big Signature button covered the
+        // request field)
         ActionItem {
             title: "New chat"
             imageSource: "asset:///images/plus.png"
-            ActionBar.placement: ActionBarPlacement.Signature
+            ActionBar.placement: ActionBarPlacement.OnBar
             onTriggered: {
                 ha.assistNewChat();
             }
