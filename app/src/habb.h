@@ -298,6 +298,7 @@ private:
     QObject *m_root;
     // About sheet, built in C++ on first showAbout()
     QPointer<bb::cascades::Page> m_aboutPage; // reused, like the detail pages
+    QPointer<bb::cascades::Page> m_settingsPage;
     bool m_statusBarVisible;
     bool m_verifyTls;
     // the root pane; C++ builds the left menu tabs (dashboards + to-do lists)

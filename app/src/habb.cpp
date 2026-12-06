@@ -201,13 +201,30 @@ void HaClient::setVerifyTls(bool on)
     emit verifyTlsChanged();
 }
 
-// C2: the Settings sheet opens from the swipe-down menu
+// C2: Settings opens from the swipe-down menu; pushed on the active tab's
+// NavigationPane like the detail pages, so it gets the native "<" back.
 void HaClient::openSettings()
 {
-    if (!m_root)
+    Tab *tab = m_pane ? m_pane->activeTab() : 0;
+    NavigationPane *nav = tab ? qobject_cast<NavigationPane *>(tab->content()) : 0;
+    if (!nav) {
+        qDebug() << "habb: openSettings: no NavigationPane on the active tab";
         return;
-    if (QObject *sheet = m_root->findChild<QObject *>("settingsSheet"))
-        QMetaObject::invokeMethod(sheet, "open");
+    }
+    if (!m_settingsPage) {
+        m_settingsPage = makePage("asset:///settings.qml");
+        if (!m_settingsPage)
+            return;
+    }
+    bool onStack = false;
+    for (int i = 0; i < nav->count(); ++i) {
+        if (nav->at(i) == m_settingsPage.data()) {
+            onStack = true;
+            break;
+        }
+    }
+    if (!onStack)
+        nav->push(m_settingsPage);
 }
 
 // About: pushed on the active tab's NavigationPane like the entity detail
