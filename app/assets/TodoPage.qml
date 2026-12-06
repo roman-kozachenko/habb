@@ -159,14 +159,15 @@ Page {
         
     attachedObjects: [
         // ---- add / edit item -------------------------------------------
-        // Add mode: Enter (or "Add") appends the item and keeps the sheet
-        // open, so a whole shopping list can be typed in one go.
-        // Edit mode (targetItem set): "Save"/Enter renames and closes.
+        // Add mode: Enter appends the item and keeps the sheet open, so a
+        // whole shopping list can be typed in one go; the "Add" button
+        // appends and closes. Edit mode (targetItem set): "Save"/Enter
+        // renames and closes.
         Sheet {
             id: itemSheet
             property variant targetItem: null
 
-            function submit() {
+            function submit(closeAfter) {
                 if (itemField.text.length == 0)
                     return;
                 if (itemSheet.targetItem) {
@@ -178,6 +179,8 @@ Page {
                     ha.todoAddItem(ha.currentTodoListId, itemField.text);
                     itemField.text = ""; // ready for the next item
                     itemField.requestFocus();
+                    if (closeAfter === true)
+                        itemSheet.close();
                 }
             }
 
@@ -194,7 +197,7 @@ Page {
                     acceptAction: ActionItem {
                         title: itemSheet.targetItem ? "Save" : "Add"
                         onTriggered: {
-                            itemSheet.submit();
+                            itemSheet.submit(true); // Add: append and close
                         }
                     }
                 }
