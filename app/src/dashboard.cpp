@@ -491,6 +491,10 @@ QVariantMap refreshCard(const QVariantMap &old, const QHash<QString, QVariantMap
     return fresh;
 }
 
+// Update state/unit/name of the entity cards in rows in place. The states
+// hash may be a delta (one live state_changed event) or the full picture
+// (REST /api/states): rows whose entity is NOT in the hash are left alone —
+// a missing key means "no news", not "unavailable".
 int applyStates(QList<QVariantMap> *rows, const QHash<QString, QVariantMap> &states)
 {
     int changed = 0;
@@ -498,9 +502,12 @@ int applyStates(QList<QVariantMap> *rows, const QHash<QString, QVariantMap> &sta
         QVariantMap row = rows->at(i);
         if (row.value(QLatin1String("ItemType")).toString() != QLatin1String("entity"))
             continue;
-        QVariantMap updated = row;
         const QVariantMap card = row.value(QLatin1String("e")).toMap();
-        if (!card.isEmpty()) {
+        if (card.isEmpty()
+                || !states.contains(card.value(QLatin1String("entity_id")).toString()))
+            continue;
+        QVariantMap updated = row;
+        {
             const QVariantMap fresh = refreshCard(card, states);
             if (fresh != card) {
                 updated[QLatin1String("e")] = fresh;

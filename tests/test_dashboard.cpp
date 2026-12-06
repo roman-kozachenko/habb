@@ -162,12 +162,14 @@ static void test_applyStates()
           && rows[4]["e"].toMap()["state"] == "22.0"
           && rows[4]["e"].toMap()["unit"] == "°C");
 
-    // missing entity -> unavailable
+    // a delta without an entity leaves that row untouched (live updates pass
+    // one entity at a time; a full REST refresh always passes every entity)
     QHash<QString, QVariantMap> states5;
-    states5.unite(state("light.one", "on", "Свет 1"));
-    states5.unite(state("light.two", "off", "Свет 2"));
-    applyStates(&rows, states5);
-    check("apply: gone entity -> unavailable", rows[4]["e"].toMap()["state"] == "unavailable");
+    states5.unite(state("sensor.temp", "23.0", "Температура", "°C"));
+    changed = applyStates(&rows, states5);
+    check("apply: delta skips other rows", changed == 1
+          && rows[4]["e"].toMap()["state"] == "23.0"
+          && rows[1]["e"].toMap()["state"] == "on");
 }
 
 static void test_todoRows()
