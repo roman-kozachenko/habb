@@ -190,6 +190,7 @@ private:
     QHash<QString, QList<QVariantMap> > m_todoItems;
     int m_pendingTodoLists;
     bool m_todoReloadPending;
+    bool m_todoLoadedOnce; // todo items fetched at least once this session
     QString m_newListFlowId;
     QString m_newListTitle;
 

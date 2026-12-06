@@ -38,6 +38,7 @@ HaClient::HaClient(QObject *parent)
     , m_todoModel(new ArrayDataModel(this))
     , m_dashboardIndex(0)
     , m_pendingTodoLists(0)
+    , m_todoLoadedOnce(false)
     , m_ws(0)
     , m_layoutFetching(false)
     , m_layoutStale(true)
@@ -419,6 +420,9 @@ void HaClient::logout()
     m_states.clear();
     m_todoEntities.clear();
     m_todoItems.clear();
+    m_todoLoadedOnce = false;
+    m_todoReloadPending = false;
+    m_pendingTodoLists = 0;
     m_model->clear();
     m_todoModel->clear();
     setLoggedIn(false);
@@ -807,6 +811,12 @@ void HaClient::onStatesReply()
     if (m_pendingTodoLists == 0 && m_todoReloadPending) {
         m_todoReloadPending = false;
         loadTodos();
+    } else if (m_pendingTodoLists == 0 && !m_todoLoadedOnce
+               && !m_todoEntities.isEmpty()) {
+        // First states fetch of the session: pull the to-do items so the
+        // left menu gets its to-do tabs (they are built on todoListsChanged,
+        // which only fires after the items arrive).
+        loadTodos();
     }
 }
 
@@ -876,6 +886,7 @@ void HaClient::loadTodos()
     }
     setTodoStatus(QLatin1String("loading..."));
     m_todoItems.clear();
+    m_todoLoadedOnce = true;
     m_pendingTodoLists = m_todoEntities.size();
     for (int i = 0; i < m_todoEntities.size(); ++i) {
         const QString entityId = m_todoEntities.at(i).toMap()
