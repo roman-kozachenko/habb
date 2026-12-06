@@ -7,13 +7,9 @@ import bb.cascades 1.2
 Page {
     titleBar: TitleBar {
         title: ha.lightCard.name ? ha.lightCard.name : ""
-        // the C++-built NavigationPane does not add an automatic back button
-        // (probed: the QML one did); pop through the client explicitly
-        dismissAction: ActionItem {
-            title: "Back"
-            imageSource: "asset:///images/prev.png"
-            onTriggered: ha.closeLightDetail()
-        }
+        // no dismissAction: the NavigationPane's own back button ("<" in the
+        // bottom bar) pops the page; a title-bar dismiss duplicated it and
+        // popped into an empty screen after a stale-page bug
     }
     Container {
         layout: StackLayout {
@@ -55,8 +51,14 @@ Page {
                 ready = true;
             }
             onValueChanged: {
-                if (ready)
-                    ha.setLightBrightness(Math.round(value));
+                if (!ready)
+                    return;
+                ha.setLightBrightness(Math.round(value));
+                // a user drag breaks the `value` binding; restore it so the
+                // next open of this (reused) page starts from the right light
+                value = Qt.binding(function() {
+                    return ha.lightBrightness >= 0 ? ha.lightBrightness : 0;
+                });
             }
             onImmediateValueChanged: {
                 // live readout while dragging

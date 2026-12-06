@@ -1006,8 +1006,12 @@ void HaClient::onServiceReply()
     QTimer::singleShot(TodoRefreshDelayMs, this, SLOT(refresh()));
 }
 
-// 5.2: push the brightness page for a light. The page is rebuilt per open so
-// its slider always starts from a fresh binding to ha.lightBrightness.
+// 5.2: push the brightness page for a light. The page is created once and
+// reused: the NavigationPane pops it natively with its back button, so the
+// client never pops or deletes it — the stack is checked before pushing.
+// (Earlier version popped+deleted and re-pushed: the stale m_lightPage then
+// made the second open pop the dashboard itself, leaving a back-less page on
+// an empty stack.)
 void HaClient::openLightDetail(const QVariantMap &card)
 {
     if (!card.value(QLatin1String("entity_id")).toString().startsWith(
@@ -1027,30 +1031,40 @@ void HaClient::openLightDetail(const QVariantMap &card)
         qDebug() << "habb: openLightDetail: no NavigationPane on the active tab";
         return;
     }
-    if (m_lightPage) { // previous page still on the stack: drop and replace
-        nav->pop();
-        m_lightPage->deleteLater();
-        m_lightPage = 0;
+    if (!m_lightPage) {
+        m_lightPage = makePage("asset:///light_detail.qml");
+        if (!m_lightPage)
+            return;
     }
-    m_lightPage = makePage("asset:///light_detail.qml");
-    if (!m_lightPage)
-        return;
-    nav->push(m_lightPage);
+    // push only when the page is not on this pane's stack already
+    bool onStack = false;
+    for (int i = 0; i < nav->count(); ++i) {
+        if (nav->at(i) == m_lightPage.data()) {
+            onStack = true;
+            break;
+        }
+    }
+    if (!onStack)
+        nav->push(m_lightPage);
 }
 
-// Pop the light detail page (title bar back button). Also cancels a pending
-// debounced command so nothing fires after the page is gone.
+// Pop the light detail page (its title bar back button, from QML). The page
+// object itself stays alive for the next open.
 void HaClient::closeLightDetail()
 {
     m_lightDebounce->stop();
     m_pendingLightPct = -1;
-    if (m_lightPage) {
-        Tab *tab = m_pane ? m_pane->activeTab() : 0;
-        NavigationPane *nav = tab ? qobject_cast<NavigationPane *>(tab->content()) : 0;
-        if (nav)
+    if (!m_lightPage)
+        return;
+    Tab *tab = m_pane ? m_pane->activeTab() : 0;
+    NavigationPane *nav = tab ? qobject_cast<NavigationPane *>(tab->content()) : 0;
+    if (!nav)
+        return;
+    for (int i = 0; i < nav->count(); ++i) {
+        if (nav->at(i) == m_lightPage.data()) {
             nav->pop();
-        m_lightPage->deleteLater();
-        m_lightPage = 0;
+            return;
+        }
     }
 }
 
