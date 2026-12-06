@@ -276,6 +276,20 @@ static void pushSection(QVariantList *sections, const QString &title,
     sections->append(QVariant(sec));
 }
 
+QList<QVariantMap> dashboardMetas(const QList<QVariant> &list)
+{
+    QList<QVariantMap> out;
+    for (int i = 0; i < list.size(); ++i) {
+        const QVariantMap d = list.at(i).toMap();
+        QVariantMap meta;
+        meta[QLatin1String("path")] = d.value(QLatin1String("url_path")).toString();
+        meta[QLatin1String("title")] = d.value(QLatin1String("title")).toString();
+        meta[QLatin1String("icon")] = d.value(QLatin1String("icon")).toString();
+        out.append(meta);
+    }
+    return out;
+}
+
 QVariantMap dashboardEntry(const QVariantMap &meta, const QVariantList &outViews)
 {
     QVariantMap outDash;

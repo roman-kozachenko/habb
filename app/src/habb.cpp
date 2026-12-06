@@ -483,13 +483,10 @@ void HaClient::onWsMessage(const QString &jsonIn)
     if (id == 1) { // dashboards list
         if (!success) { onWsFailed(QLatin1String("dashboards list failed")); return; }
         const QList<QVariant> list = msg.value(QLatin1String("result")).toList();
-        for (int i = 0; i < list.size(); ++i) {
-            const QVariantMap d = list.at(i).toMap();
-            QVariantMap meta;
-            meta[QLatin1String("path")] = d.value(QLatin1String("url_path")).toString();
-            meta[QLatin1String("title")] = d.value(QLatin1String("title")).toString();
-            m_wsMeta.append(meta);
-        }
+        const QList<QVariantMap> metas = Dash::dashboardMetas(list);
+        m_wsMeta.clear();
+        for (int i = 0; i < metas.size(); ++i)
+            m_wsMeta.append(QVariant(metas.at(i)));
         m_wsPending = m_wsMeta.size();
         // the config responses carry ids 2..2+N-1, index = id - 2
         m_wsNextId = 2;

@@ -69,6 +69,10 @@ QString normalizeBaseUrl(const QString &url);
 // - empty sections (no title and no entities) are dropped.
 QVariantList flattenView(const QVariantMap &view);
 
+// dashboards/list result -> [{path (url_path), title, icon}]; the icon is
+// what the tab drawer maps to a bundled asset.
+QList<QVariantMap> dashboardMetas(const QList<QVariant> &list);
+
 // one dashboard entry for the layout cache: title + path + icon from the
 // dashboards/list meta, plus the flattened views. Regression: the icon used
 // to be dropped here, so the tab drawer lost the per-dashboard icons.

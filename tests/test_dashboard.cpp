@@ -414,6 +414,26 @@ void test_icon_assets()
     }
 }
 
+static void test_dashboard_metas()
+{
+    QVariantList list;
+    QVariantMap d1;
+    d1["url_path"] = QString::fromUtf8("nissan");
+    d1["title"] = QString::fromUtf8("Nissan");
+    d1["icon"] = QString::fromUtf8("mdi:car-electric");
+    list.append(QVariant(d1));
+    QVariantMap d2; // no icon in the response
+    d2["url_path"] = QString::fromUtf8("lovelace");
+    d2["title"] = QString::fromUtf8("Overview");
+    list.append(QVariant(d2));
+    QList<QVariantMap> metas = Dash::dashboardMetas(list);
+    check("metas count", metas.size() == 2);
+    check("meta path from url_path", metas[0].value("path").toString() == "nissan");
+    check("meta title", metas[0].value("title").toString() == "Nissan");
+    check("meta icon kept", metas[0].value("icon").toString() == "mdi:car-electric");
+    check("meta missing icon empty", metas[1].value("icon").toString().isEmpty());
+}
+
 static void test_dashboard_entry()
 {
     QVariantMap meta;
@@ -446,6 +466,7 @@ int main()
     test_normalizeBaseUrl();
     test_flattenView();
     test_icon_assets();
+    test_dashboard_metas();
     test_dashboard_entry();
     test_ws_framing();
     std::printf("\n%s\n", g_failed ? "TESTS FAILED" : "all tests passed");
