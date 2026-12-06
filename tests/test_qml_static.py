@@ -107,6 +107,21 @@ def check_delegates(path, lines, errors):
                     % (os.path.relpath(path, ASSETS), idx + 1))
 
 
+def check_page_layout(path, lines, errors):
+    """A Page-rooted file assigning `layout:` at indent 4: Page has no layout
+    property (device log: 'Cannot assign to non-existent property "layout"').
+    Only its child Container takes a layout, which sits deeper."""
+    rel = os.path.relpath(path, ASSETS)
+    if not any(re.match(r"^Page\s*\{", l) for l in lines):
+        return
+    for lineno, line in enumerate(lines, 1):
+        if re.match(r"^    layout\s*:", line):
+            errors.append(
+                "%s:%d: `layout:` at Page level: Page has no layout property; "
+                "wrap the content in a Container and put the layout on it"
+                % (rel, lineno))
+
+
 def find_assets():
     out = []
     for root, _dirs, files in os.walk(ASSETS):
@@ -126,6 +141,7 @@ def main():
         with open(path, "r", encoding="utf-8") as f:
             lines = f.readlines()
         check_delegates(path, lines, errors)
+        check_page_layout(path, lines, errors)
         for lineno, line in enumerate(lines, 1):
             stripped = line.strip()
             if stripped.startswith("//") or stripped.startswith("*"):
