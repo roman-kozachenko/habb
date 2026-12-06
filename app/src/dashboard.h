@@ -73,6 +73,14 @@ QVariantList flattenView(const QVariantMap &view);
 // what the tab drawer maps to a bundled asset.
 QList<QVariantMap> dashboardMetas(const QList<QVariant> &list);
 
+// page heading: the first view's title (HA shows the view title, not the
+// dashboard name); falls back to the dashboard title when untitled
+QString firstViewTitle(const QVariantMap &dash);
+
+// all views of one dashboard flattened into tab rows: the first view's title
+// becomes the page heading (in the title bar), later views keep a header row
+QVariantList dashboardSections(const QVariantMap &dash);
+
 // one dashboard entry for the layout cache: title + path + icon from the
 // dashboards/list meta, plus the flattened views. Regression: the icon used
 // to be dropped here, so the tab drawer lost the per-dashboard icons.

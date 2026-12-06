@@ -73,8 +73,7 @@ QString HaClient::dashboardTitle() const
 {
     const QVariantList dashes = dashboards();
     if (m_dashboardIndex >= 0 && m_dashboardIndex < dashes.size())
-        return dashes.at(m_dashboardIndex).toMap()
-                .value(QLatin1String("title")).toString();
+        return Dash::firstViewTitle(dashes.at(m_dashboardIndex).toMap());
     return QLatin1String("HABB");
 }
 
@@ -628,19 +627,7 @@ void HaClient::rebuildDashboardRows()
         return;
     }
     const QVariantMap d = dash.at(m_dashboardIndex).toMap();
-    m_sections.clear();
-    const QList<QVariant> views = d.value(QLatin1String("views")).toList();
-    for (int v = 0; v < views.size(); ++v) {
-        const QVariantMap view = views.at(v).toMap();
-        QVariantMap header;
-        header[QLatin1String("ItemType")] = QLatin1String("header");
-        header[QLatin1String("title")] = view.value(QLatin1String("title")).toString();
-        header[QLatin1String("is_view")] = true;
-        m_sections.append(QVariant(header)); // a pseudo-section carrying the view title
-        QList<QVariant> sections = view.value(QLatin1String("sections")).toList();
-        for (int s = 0; s < sections.size(); ++s)
-            m_sections.append(sections.at(s));
-    }
+    m_sections = Dash::dashboardSections(d);
 }
 
 void HaClient::selectDashboard(int index)

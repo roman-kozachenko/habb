@@ -290,6 +290,38 @@ QList<QVariantMap> dashboardMetas(const QList<QVariant> &list)
     return out;
 }
 
+QString firstViewTitle(const QVariantMap &dash)
+{
+    const QList<QVariant> views = dash.value(QLatin1String("views")).toList();
+    if (!views.isEmpty()) {
+        const QString t = views.at(0).toMap()
+                .value(QLatin1String("title")).toString();
+        if (!t.isEmpty())
+            return t;
+    }
+    return dash.value(QLatin1String("title")).toString();
+}
+
+QVariantList dashboardSections(const QVariantMap &dash)
+{
+    QVariantList out;
+    const QList<QVariant> views = dash.value(QLatin1String("views")).toList();
+    for (int v = 0; v < views.size(); ++v) {
+        const QVariantMap view = views.at(v).toMap();
+        if (v > 0) { // the first view title is the page heading
+            QVariantMap header;
+            header[QLatin1String("ItemType")] = QLatin1String("header");
+            header[QLatin1String("title")] = view.value(QLatin1String("title")).toString();
+            header[QLatin1String("is_view")] = true;
+            out.append(QVariant(header));
+        }
+        const QList<QVariant> sections = view.value(QLatin1String("sections")).toList();
+        for (int s = 0; s < sections.size(); ++s)
+            out.append(sections.at(s));
+    }
+    return out;
+}
+
 QVariantMap dashboardEntry(const QVariantMap &meta, const QVariantList &outViews)
 {
     QVariantMap outDash;

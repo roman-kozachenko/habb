@@ -414,6 +414,41 @@ void test_icon_assets()
     }
 }
 
+static void test_dashboard_headings()
+{
+    QVariantMap dash;
+    dash["title"] = QString::fromUtf8("Overview");
+    QVariantMap home, status;
+    home["title"] = QString::fromUtf8("Home");
+    status["title"] = QString::fromUtf8("\xD0\xA1\xD1\x82\xD0\xB0\xD1\x82\xD1\x83\xD1\x81");
+    QVariantMap homeSec; homeSec["title"] = QString::fromUtf8("Home");
+    home["sections"] = QVariantList() << QVariant(homeSec);
+    status["sections"] = QVariantList();
+    dash["views"] = QVariantList() << QVariant(home) << QVariant(status);
+
+    // HA shows the view title, not the dashboard name
+    check("heading is first view title", Dash::firstViewTitle(dash) == "Home");
+    // later views keep their header row
+    QVariantList sections = Dash::dashboardSections(dash);
+    check("row 0 is the first view's data, not a header",
+          sections.size() == 2
+          && sections.at(0).toMap().value("ItemType").toString() != "header"
+          && sections.at(0).toMap().value("title").toString() == "Home");
+    check("row 1 is the second view's header",
+          sections.at(1).toMap().value("ItemType").toString() == "header"
+          && sections.at(1).toMap().value("title").toString()
+             == QString::fromUtf8("\xD0\xA1\xD1\x82\xD0\xB0\xD1\x82\xD1\x83\xD1\x81"));
+
+    // untitled view: fall back to the dashboard name
+    QVariantMap plain;
+    plain["title"] = QString::fromUtf8("Docker");
+    QVariantMap untitled; untitled["sections"] = QVariantList();
+    plain["views"] = QVariantList() << QVariant(untitled);
+    check("untitled view falls back", Dash::firstViewTitle(plain) == "Docker");
+    check("untitled first view: no header, no dup",
+          Dash::dashboardSections(plain).isEmpty());
+}
+
 static void test_dashboard_metas()
 {
     QVariantList list;
@@ -466,6 +501,7 @@ int main()
     test_normalizeBaseUrl();
     test_flattenView();
     test_icon_assets();
+    test_dashboard_headings();
     test_dashboard_metas();
     test_dashboard_entry();
     test_ws_framing();
