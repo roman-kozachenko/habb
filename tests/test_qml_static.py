@@ -39,6 +39,11 @@ QTQUICK_ONLY = [
      'handle the change in C++ instead. onCheckedChanged (ToggleButton/'
      'CheckBox) and onValueChanged / onImmediateValueChanged (Slider) are '
      'allowed: those are real properties of the declared control.'),
+    (r"^(?!.*layoutProperties\s*:).*\bStackLayoutProperties\b",
+     'StackLayoutProperties is the value of the child property '
+     'layoutProperties, not a child object: write '
+     '"layoutProperties: StackLayoutProperties { spaceQuota: 1 }" '
+     '(a bare child object fails the QML load and the page is dropped)'),
     (r"\bonLongPress(Started|Ended|Canceled)\b",
      'the runtime LongPressHandler (bb/cascades/core/longpresshandler.h, '
      'confirmed in slog2: "Cannot assign to non-existent property '

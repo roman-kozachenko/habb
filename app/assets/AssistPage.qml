@@ -27,7 +27,7 @@ Page {
         }
         horizontalAlignment: HorizontalAlignment.Fill
         verticalAlignment: VerticalAlignment.Fill
-        StackLayoutProperties {
+        layoutProperties: StackLayoutProperties {
             spaceQuota: 1
         }
 
