@@ -34,23 +34,11 @@ Page {
                                 Container {
                                     id: todoItem
                                     property variant client: ha
-                                    property variant itemSheetRef: itemSheet
-                                    property variant itemFieldRef: itemField
-                                    property variant itemDescRef: itemDescField
-                                    property variant itemDueRef: itemDueField
-                                    // open the edit dialog pre-filled (tap on
-                                    // the name and long-press both use it)
-                                    function openEditor(summary, description, due,
-                                                        entityId, uid) {
-                                        itemSheetRef.targetItem = {
-                                            "entity_id": entityId,
-                                            "uid": uid
-                                        };
-                                        itemFieldRef.text = summary ? summary : "";
-                                        itemDescRef.text = description ? description : "";
-                                        itemDueRef.text = due ? due : "";
-                                        itemSheetRef.open();
-                                    }
+                                    // NB: a ListItemComponent delegate cannot
+                                    // see document ids (itemSheet, itemField…
+                                    // → ReferenceError, confirmed in slog2),
+                                    // so the edit dialog is opened through the
+                                    // C++ client: ha.todoOpenEditor(...)
                                     visible: ListItemData.ItemType == "todoitem"
                                     preferredWidth: Infinity
                                     leftPadding: 10
@@ -120,29 +108,31 @@ Page {
                                     gestureHandlers: [
                                         TapHandler {
                                             onTapped: {
+                                                console.log("habb: todo tap x=" + event.x
+                                                            + " uid=" + ListItemData.uid);
                                                 if (event.x <= 66) {
                                                     todoItem.client.todoToggle(
                                                                 ListItemData.entity_id,
                                                                 ListItemData.uid,
                                                                 !ListItemData.done);
                                                 } else {
-                                                    todoItem.openEditor(
+                                                    todoItem.client.todoOpenEditor(
+                                                                ListItemData.entity_id,
+                                                                ListItemData.uid,
                                                                 ListItemData.summary,
                                                                 ListItemData.description,
-                                                                ListItemData.due,
-                                                                ListItemData.entity_id,
-                                                                ListItemData.uid);
+                                                                ListItemData.due);
                                                 }
                                             }
                                         },
                                         LongPressHandler {
                                             onLongPressed: {
-                                                todoItem.openEditor(
+                                                todoItem.client.todoOpenEditor(
+                                                            ListItemData.entity_id,
+                                                            ListItemData.uid,
                                                             ListItemData.summary,
                                                             ListItemData.description,
-                                                            ListItemData.due,
-                                                            ListItemData.entity_id,
-                                                            ListItemData.uid);
+                                                            ListItemData.due);
                                             }
                                         }
                                     ]
@@ -203,9 +193,12 @@ Page {
         // renames and closes.
         Sheet {
             id: itemSheet
+            objectName: "itemSheet"
             property variant targetItem: null
 
             function submit(closeAfter) {
+                console.log("habb: itemSheet submit target="
+                            + (itemSheet.targetItem ? itemSheet.targetItem.uid : "null"));
                 if (itemField.text.length == 0)
                     return;
                 if (itemSheet.targetItem) {
@@ -273,6 +266,7 @@ Page {
                     }
                     TextField {
                         id: itemField
+                        objectName: "itemField"
                         hintText: "new item"
                         input {
                             submitKey: SubmitKey.Submit
@@ -289,6 +283,7 @@ Page {
                     }
                     TextArea {
                         id: itemDescField
+                        objectName: "itemDescField"
                         hintText: "description (markdown)"
                         preferredHeight: 120
                     }
@@ -299,6 +294,7 @@ Page {
                     }
                     TextField {
                         id: itemDueField
+                        objectName: "itemDueField"
                         hintText: "2026-12-06"
                         inputMode: TextFieldInputMode.NumbersAndPunctuation
                     }

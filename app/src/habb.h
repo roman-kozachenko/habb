@@ -5,6 +5,8 @@
 #include <QString>
 #include <QList>
 #include <QVariantMap>
+#include <QHash>
+#include <QPointer>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 
@@ -104,6 +106,12 @@ public:
                                 const QString &summary,
                                 const QString &description = QString(),
                                 const QString &due = QString());
+    // Open the to-do item edit sheet (pre-filled). Called from the ListView
+    // delegate: delegates cannot resolve the sheet's document id in QML.
+    Q_INVOKABLE void todoOpenEditor(const QString &entityId, const QString &uid,
+                                    const QString &summary,
+                                    const QString &description,
+                                    const QString &due);
     Q_INVOKABLE void todoDeleteItem(const QString &entityId, const QString &uid);
     // remove every completed item of the selected list
     Q_SLOT void todoDeleteCompleted();
@@ -210,6 +218,9 @@ private:
     QString m_tabsSignature; // rebuild the tabs only when the menu changes
     class QSignalMapper *m_dashTabMapper;
     class QSignalMapper *m_todoTabMapper;
+    // per-list edit sheets of the to-do tabs (found by objectName when the
+    // tab page is built; used by todoOpenEditor)
+    QHash<QString, QPointer<QObject> > m_todoSheets;
 
     bool m_loggedIn;
     QString m_loginError;

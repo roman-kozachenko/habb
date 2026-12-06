@@ -362,6 +362,7 @@ void HaClient::rebuildTabs()
         m_pane->remove(tab);
         tab->deleteLater();
     }
+    m_todoSheets.clear();
 
     for (int i = 0; i < dashes.size(); ++i) {
         const QVariantMap d = dashes.at(i).toMap();
@@ -395,6 +396,10 @@ void HaClient::rebuildTabs()
         connect(tab, SIGNAL(triggered()), m_todoTabMapper, SLOT(map()));
         m_todoTabMapper->setMapping(tab, e.value(QLatin1String("entity_id")).toString());
         m_pane->add(tab);
+        // remember the tab's edit sheet for todoOpenEditor (the page owns it;
+        // QPointer clears itself when the tab is rebuilt)
+        m_todoSheets.insert(e.value(QLatin1String("entity_id")).toString(),
+                            page->findChild<QObject *>(QLatin1String("itemSheet")));
     }
 
     if (m_pane->count() > 0)
@@ -1076,6 +1081,34 @@ void HaClient::applyTodoDone(const QString &entityId, const QString &uid, bool d
     }
     if (changed)
         syncModel(m_todoModel, m_todoRows, true);
+}
+
+void HaClient::todoOpenEditor(const QString &entityId, const QString &uid,
+                              const QString &summary, const QString &description,
+                              const QString &due)
+{
+    qDebug() << "habb: todoOpenEditor" << entityId << uid;
+    QObject *sheet = m_todoSheets.value(entityId).data();
+    if (!sheet) {
+        qDebug() << "habb: todoOpenEditor: no sheet for" << entityId;
+        return;
+    }
+    QVariantMap target;
+    target[QLatin1String("entity_id")] = entityId;
+    target[QLatin1String("uid")] = uid;
+    sheet->setProperty("targetItem", target);
+    struct Field { const char *name; const QString &value; };
+    const Field fields[] = {
+        { "itemField", summary },
+        { "itemDescField", description },
+        { "itemDueField", due },
+    };
+    for (int i = 0; i < 3; ++i) {
+        QObject *field = sheet->findChild<QObject *>(QLatin1String(fields[i].name));
+        if (field)
+            field->setProperty("text", fields[i].value);
+    }
+    QMetaObject::invokeMethod(sheet, "open");
 }
 
 void HaClient::todoRename(const QString &entityId, const QString &uid,
