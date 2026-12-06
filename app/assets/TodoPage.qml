@@ -95,8 +95,12 @@ Page {
                                         },
                                         // long-press opens the same dialog as "Add
                                         // item", in edit mode (pre-filled)
+                                        // NB: the runtime's LongPressHandler has
+                                        // only the longPressed signal (checked
+                                        // in longpresshandler.h); there is no
+                                        // longPressStarted
                                         LongPressHandler {
-                                            onLongPressStarted: {
+                                            onLongPressed: {
                                                 todoItem.itemSheetRef.targetItem = {
                                                     "entity_id": ListItemData.entity_id,
                                                     "uid": ListItemData.uid

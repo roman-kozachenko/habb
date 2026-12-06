@@ -271,9 +271,13 @@ void HaClient::attachRoot(QObject *root)
 bb::cascades::Page *HaClient::makePage(const char *asset)
 {
     QmlDocument *qml = QmlDocument::create(asset).parent(this);
-    if (!qml || qml->hasErrors())
+    if (!qml || qml->hasErrors()) {
+        qDebug() << "habb: makePage FAILED for" << asset;
         return 0;
+    }
     Page *page = qml->createRootObject<Page>();
+    if (!page)
+        qDebug() << "habb: makePage: createRootObject failed for" << asset;
     return page;
 }
 
@@ -295,6 +299,8 @@ void HaClient::rebuildTabs()
     if (sig == m_tabsSignature)
         return;
     m_tabsSignature = sig;
+    qDebug() << "habb: rebuildTabs:" << dashes.size() << "dashboards,"
+             << m_todoEntities.size() << "todo lists";
 
     while (m_pane->count() > 0) {
         Tab *tab = m_pane->at(0);
@@ -807,6 +813,10 @@ void HaClient::onStatesReply()
     m_rows = Dash::buildRows(m_sections, m_states);
     syncModel(m_model, m_rows, m_rows.size() == before);
     setStatus(QString::fromLatin1("%1 entities").arg(all.size()));
+    qDebug() << "habb: states reply:" << all.size() << "entities,"
+             << m_todoEntities.size() << "todo lists, pending"
+             << m_pendingTodoLists << "reloadPending" << m_todoReloadPending
+             << "loadedOnce" << m_todoLoadedOnce;
 
     if (m_pendingTodoLists == 0 && m_todoReloadPending) {
         m_todoReloadPending = false;
@@ -888,6 +898,7 @@ void HaClient::loadTodos()
     m_todoItems.clear();
     m_todoLoadedOnce = true;
     m_pendingTodoLists = m_todoEntities.size();
+    qDebug() << "habb: loadTodos: fetching items of" << m_pendingTodoLists << "lists";
     for (int i = 0; i < m_todoEntities.size(); ++i) {
         const QString entityId = m_todoEntities.at(i).toMap()
                 .value(QLatin1String("entity_id")).toString();
@@ -905,6 +916,9 @@ void HaClient::onTodoListReply()
 
     if (m_pendingTodoLists > 0)
         --m_pendingTodoLists;
+
+    if (reply->error() != QNetworkReply::NoError)
+        qDebug() << "habb: todo get_items error" << reply->error();
 
     if (reply->error() == QNetworkReply::NoError) {
         JsonDataAccess jda;

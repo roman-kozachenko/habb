@@ -38,6 +38,10 @@ QTQUICK_ONLY = [
      'object (only via Connections, which Cascades does not provide); '
      'handle the change in C++ instead. onCheckedChanged is allowed: '
      'checked is a real property of the declared ToggleSwitch/CheckBox.'),
+    (r"\bonLongPress(Started|Ended|Canceled)\b",
+     'the runtime LongPressHandler (bb/cascades/core/longpresshandler.h, '
+     'confirmed in slog2: "Cannot assign to non-existent property '
+     'onLongPressStarted") has only the longPressed signal: onLongPressed'),
 ]
 
 ALLOWED_QTQUICK_VISUALS = re.compile(
