@@ -96,9 +96,14 @@ public:
     Q_INVOKABLE void toggleCard(const QString &entityId, const QString &domain, bool on);
 
     Q_INVOKABLE void loadTodos();
-    Q_INVOKABLE void todoAddItem(const QString &entityId, const QString &summary);
+    Q_INVOKABLE void todoAddItem(const QString &entityId, const QString &summary,
+                                 const QString &description = QString(),
+                                 const QString &due = QString());
     Q_INVOKABLE void todoToggle(const QString &entityId, const QString &uid, bool done);
-    Q_INVOKABLE void todoRename(const QString &entityId, const QString &uid, const QString &summary);
+    Q_INVOKABLE void todoRename(const QString &entityId, const QString &uid,
+                                const QString &summary,
+                                const QString &description = QString(),
+                                const QString &due = QString());
     Q_INVOKABLE void todoDeleteItem(const QString &entityId, const QString &uid);
     // remove every completed item of the selected list
     Q_SLOT void todoDeleteCompleted();

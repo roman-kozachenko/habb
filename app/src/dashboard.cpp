@@ -156,6 +156,14 @@ QList<QVariantMap> buildTodoRows(const QVariantList &entities,
             row[QLatin1String("entity_id")] = entityId;
             row[QLatin1String("uid")] = item.value(QLatin1String("uid")).toString();
             row[QLatin1String("summary")] = item.value(QLatin1String("summary")).toString();
+            row[QLatin1String("description")] =
+                    item.value(QLatin1String("description")).toString();
+            // due is a date ("2026-12-06") or a datetime; show the date part
+            QString due = item.value(QLatin1String("due")).toString();
+            const int t = due.indexOf(QLatin1Char('T'));
+            if (t > 0)
+                due = due.left(t);
+            row[QLatin1String("due")] = due;
             row[QLatin1String("done")] =
                     item.value(QLatin1String("status")).toString() == QLatin1String("completed");
             rows.append(row);

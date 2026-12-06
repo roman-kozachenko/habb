@@ -200,6 +200,30 @@ static void test_todoRows()
     check("todo: entity id on rows", rows[0]["entity_id"] == "todo.shopping");
     check("todo: item done flag", rows[0]["done"] == QVariant(false)
           && rows[1]["done"] == QVariant(true));
+    // items without description/due: rows carry empty strings
+    check("todo: no description by default", rows[0]["description"] == "");
+    check("todo: no due by default", rows[0]["due"] == "");
+
+    // optional HA properties: description passthrough, due datetime -> date
+    QList<QVariantMap> shoppingDesc;
+    QVariantMap i4;
+    i4["uid"] = "u4";
+    i4["summary"] = "молоко";
+    i4["status"] = "needs_action";
+    i4["description"] = "2%, \"простоквашино\"\nline2";
+    i4["due"] = "2026-12-06T13:00:00+00:00";
+    shoppingDesc.append(i4);
+    QHash<QString, QList<QVariantMap> > itemsDesc;
+    itemsDesc.insert("todo.shopping", shoppingDesc);
+    QList<QVariantMap> rowsDesc = buildTodoRows(entities, itemsDesc);
+    check("todo: description passthrough",
+          rowsDesc[0]["description"] == "2%, \"простоквашино\"\nline2");
+    check("todo: due datetime trimmed to date",
+          rowsDesc[0]["due"] == "2026-12-06", rowsDesc[0]["due"].toString());
+    check("todo: plain due date kept",
+          (i4["due"] = "2027-01-02",
+           itemsDesc.insert("todo.shopping", QList<QVariantMap>() << i4),
+           buildTodoRows(entities, itemsDesc)[0]["due"]) == QVariant("2027-01-02"));
 
     // toggle u1 -> one row replaced, structure unchanged
     QList<QVariantMap> shopping2;

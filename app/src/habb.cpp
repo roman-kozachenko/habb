@@ -955,11 +955,29 @@ void HaClient::afterTodoMutation()
     setTodoStatus(QLatin1String("ok, refreshing..."));
 }
 
-void HaClient::todoAddItem(const QString &entityId, const QString &summary)
+// Serialize a service payload without hand-built JSON (descriptions may
+// contain quotes and newlines).
+static QByteArray jsonBody(const QVariantMap &payload)
 {
-    const QString body = QString::fromLatin1("{\"entity_id\":\"%1\",\"item\":\"%2\"}")
-            .arg(entityId, summary);
-    post("/api/services/todo/add_item", body.toUtf8(), SLOT(onTodoMutationReply()));
+    QByteArray out;
+    QBuffer buf(&out);
+    buf.open(QIODevice::WriteOnly);
+    JsonDataAccess jda;
+    jda.save(QVariant(payload), &buf);
+    return out;
+}
+
+void HaClient::todoAddItem(const QString &entityId, const QString &summary,
+                           const QString &description, const QString &due)
+{
+    QVariantMap payload;
+    payload[QLatin1String("entity_id")] = entityId;
+    payload[QLatin1String("item")] = summary;
+    if (!description.isEmpty())
+        payload[QLatin1String("description")] = description;
+    if (!due.isEmpty())
+        payload[QLatin1String("due")] = due;
+    post("/api/services/todo/add_item", jsonBody(payload), SLOT(onTodoMutationReply()));
 }
 
 void HaClient::todoToggle(const QString &entityId, const QString &uid, bool done)
@@ -991,11 +1009,19 @@ void HaClient::applyTodoDone(const QString &entityId, const QString &uid, bool d
         syncModel(m_todoModel, m_todoRows, true);
 }
 
-void HaClient::todoRename(const QString &entityId, const QString &uid, const QString &summary)
+void HaClient::todoRename(const QString &entityId, const QString &uid,
+                          const QString &summary, const QString &description,
+                          const QString &due)
 {
-    const QString body = QString::fromLatin1("{\"entity_id\":\"%1\",\"item\":\"%2\",\"rename\":\"%3\"}")
-            .arg(entityId, uid, summary);
-    post("/api/services/todo/update_item", body.toUtf8(), SLOT(onTodoMutationReply()));
+    QVariantMap payload;
+    payload[QLatin1String("entity_id")] = entityId;
+    payload[QLatin1String("item")] = uid;
+    payload[QLatin1String("rename")] = summary;
+    if (!description.isEmpty())
+        payload[QLatin1String("description")] = description;
+    if (!due.isEmpty())
+        payload[QLatin1String("due")] = due;
+    post("/api/services/todo/update_item", jsonBody(payload), SLOT(onTodoMutationReply()));
 }
 
 void HaClient::todoDeleteItem(const QString &entityId, const QString &uid)

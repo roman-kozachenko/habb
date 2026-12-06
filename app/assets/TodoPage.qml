@@ -36,6 +36,8 @@ Page {
                                     property variant client: ha
                                     property variant itemSheetRef: itemSheet
                                     property variant itemFieldRef: itemField
+                                    property variant itemDescRef: itemDescField
+                                    property variant itemDueRef: itemDueField
                                     visible: ListItemData.ItemType == "todoitem"
                                     preferredWidth: Infinity
                                     leftPadding: 10
@@ -70,6 +72,20 @@ Page {
                                         textStyle.base: SystemDefaults.TextStyles.BodyText
                                         textStyle.color: ListItemData.done ? Color.Gray : Color.Default
                                     }
+                                    // optional properties from HA: description
+                                    // (under the summary) and due date (right)
+                                    Label {
+                                        visible: ListItemData.description ? true : false
+                                        text: ListItemData.description ? ListItemData.description : ""
+                                        textStyle.base: SystemDefaults.TextStyles.SmallText
+                                        textStyle.color: Color.Gray
+                                    }
+                                    Label {
+                                        visible: ListItemData.due ? true : false
+                                        text: ListItemData.due ? ListItemData.due : ""
+                                        textStyle.base: SystemDefaults.TextStyles.SmallText
+                                        textStyle.color: Color.Gray
+                                    }
                                     gestureHandlers: [
                                         TapHandler {
                                             onTapped: {
@@ -87,6 +103,10 @@ Page {
                                                 };
                                                 todoItem.itemFieldRef.text = ListItemData.summary
                                                                  ? ListItemData.summary : "";
+                                                todoItem.itemDescRef.text = ListItemData.description
+                                                                 ? ListItemData.description : "";
+                                                todoItem.itemDueRef.text = ListItemData.due
+                                                                 ? ListItemData.due : "";
                                                 todoItem.itemSheetRef.open();
                                             }
                                         }
@@ -124,6 +144,8 @@ Page {
                     onTriggered: {
                         itemSheet.targetItem = null;
                         itemField.text = "";
+                        itemDescField.text = "";
+                        itemDueField.text = "";
                         itemSheet.open();
                     }
                 },
@@ -153,7 +175,8 @@ Page {
                     return;
                 if (itemSheet.targetItem) {
                     ha.todoRename(itemSheet.targetItem.entity_id,
-                                  itemSheet.targetItem.uid, itemField.text);
+                                  itemSheet.targetItem.uid, itemField.text,
+                                  itemDescField.text, itemDueField.text);
                     itemSheet.targetItem = null;
                     itemSheet.close();
                 } else {
@@ -219,6 +242,31 @@ Page {
                                 itemSheet.submit();
                             }
                         }
+                    }
+                    // edit mode only: the extra HA item properties
+                    Label {
+                        visible: itemSheet.targetItem ? true : false
+                        text: "Description"
+                        textStyle.base: SystemDefaults.TextStyles.SmallText
+                        textStyle.color: Color.Gray
+                    }
+                    TextArea {
+                        id: itemDescField
+                        visible: itemSheet.targetItem ? true : false
+                        hintText: "description (markdown)"
+                        preferredHeight: 120
+                    }
+                    Label {
+                        visible: itemSheet.targetItem ? true : false
+                        text: "Due date"
+                        textStyle.base: SystemDefaults.TextStyles.SmallText
+                        textStyle.color: Color.Gray
+                    }
+                    TextField {
+                        id: itemDueField
+                        visible: itemSheet.targetItem ? true : false
+                        hintText: "2026-12-06"
+                        inputMode: TextFieldInputMode.NumbersAndPunctuation
                     }
                 }
             }
