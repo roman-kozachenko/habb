@@ -66,6 +66,16 @@ docker run --rm -v "$ROOT:/src" -w /src "$IMAGE" bash -c '
 		bar-descriptor.xml -configuration Device-Release
 	rm -f assets/.assets.index
 '
+# A shared library links fine with undefined symbols, but the device dlopen
+# dies with "Unresolved symbols" and the app never starts (happened once).
+# The 64-bit host binutils read ARM ELF, so run nm on the .so right here.
+if nm -D --undefined-only "$ROOT/build/ui/app/libhabb.so" \
+        | grep -qE "HaClient|HaWs|Dash::"; then
+    echo "build.sh: unresolved own-class symbols in libhabb.so:" >&2
+    nm -D --undefined-only "$ROOT/build/ui/app/libhabb.so" | grep -E "HaClient|HaWs|Dash::" >&2
+    exit 1
+fi
+
 PKGVER=$(unzip -p "$ROOT/build/habb.bar" META-INF/MANIFEST.MF | sed -n 's/^Package-Version: //p')
 HDRVER=$(sed -n 's/^#define HABB_VERSION "\(.*\)"$/\1/p' "$ROOT/app/src/version.h")
 if [ "$PKGVER" != "$HDRVER" ]; then

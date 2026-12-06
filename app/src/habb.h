@@ -44,7 +44,9 @@ class HaClient : public QObject
 {
     Q_OBJECT
 
-    // C10: one model per dashboard tab; the page binds its own by index
+public:
+    // C10: one model per dashboard tab; the page binds its own by index.
+    // public: matters — QML 1.2 does not see Q_INVOKABLEs declared private.
     Q_INVOKABLE bb::cascades::ArrayDataModel *dashboardModel(int index) const;
     Q_INVOKABLE QString dashboardTitleAt(int index) const;
     Q_PROPERTY(bb::cascades::ArrayDataModel *todoModel READ todoModel CONSTANT)
@@ -291,6 +293,7 @@ private:
     QTimer *m_pongTimer;     // watchdog: server pong within LivePongSec
     int m_liveRetrySec;      // reconnect backoff
     int m_liveWsNextId;
+    bool m_liveAuthSent; // one auth per connection: opened() + auth_required both fire
     bool m_layoutFetching;
     bool m_layoutStale;
     int m_wsNextId;          // id of the next websocket command

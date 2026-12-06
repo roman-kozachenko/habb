@@ -41,6 +41,7 @@ Page {
 
         Slider {
             id: brightness
+            objectName: "brightnessSlider" // C++ re-syncs value on every open
             fromValue: 0
             toValue: 100
             value: ha.lightBrightness >= 0 ? ha.lightBrightness : 0
@@ -54,11 +55,12 @@ Page {
                 if (!ready)
                     return;
                 ha.setLightBrightness(Math.round(value));
-                // a user drag breaks the `value` binding; restore it so the
-                // next open of this (reused) page starts from the right light
-                value = Qt.binding(function() {
-                    return ha.lightBrightness >= 0 ? ha.lightBrightness : 0;
-                });
+                // a user drag breaks the `value` binding; set the same value
+                // back so the next drag starts where the user left it. The
+                // stale-page case is handled in C++: openLightDetail sets
+                // value on every open (Qt.binding does not exist in
+                // Cascades QML 1.2).
+                value = ha.lightBrightness >= 0 ? ha.lightBrightness : 0;
             }
             onImmediateValueChanged: {
                 // live readout while dragging

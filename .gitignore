@@ -12,3 +12,4 @@ app/assets/creds.yaml
 app/assets/dashboards.json
 app/assets/dashboards.json.raw
 scripts/__pycache__/
+__pycache__/

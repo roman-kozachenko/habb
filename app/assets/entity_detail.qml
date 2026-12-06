@@ -110,6 +110,7 @@ Page {
             }
             Slider {
                 id: volume
+                objectName: "volumeSlider" // C++ re-syncs value on every open
                 visible: attrs.volume_level != undefined
                 fromValue: 0
                 toValue: 100
@@ -119,12 +120,11 @@ Page {
                     ha.service("media_player", "volume_set",
                                { entity_id: ha.detailCard.entity_id,
                                  volume_level: Math.round(value) / 100 });
-                    // a user drag breaks the binding; restore it (the page is
-                    // reused for the next open)
-                    value = Qt.binding(function() {
-                        return attrs.volume_level != undefined
-                                ? Math.round(attrs.volume_level * 100) : 0;
-                    });
+                    // a user drag breaks the binding; set the value back
+                    // (openDetail re-syncs it from C++ on every open;
+                    // Qt.binding does not exist in Cascades QML 1.2)
+                    value = attrs.volume_level != undefined
+                            ? Math.round(attrs.volume_level * 100) : 0;
                 }
                 onImmediateValueChanged: {
                     volLabel.text = Math.round(immediateValue) + " %";

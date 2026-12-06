@@ -44,6 +44,10 @@ QTQUICK_ONLY = [
      'layoutProperties, not a child object: write '
      '"layoutProperties: StackLayoutProperties { spaceQuota: 1 }" '
      '(a bare child object fails the QML load and the page is dropped)'),
+    (r"\bQt\.binding\s*\(",
+     'Qt.binding does not exist in Cascades QML 1.2 (device log: '
+     '"Qt.binding [undefined] is not a function"): re-sync the property '
+     'from C++ on open or use a plain assignment'),
     (r"\bonLongPress(Started|Ended|Canceled)\b",
      'the runtime LongPressHandler (bb/cascades/core/longpresshandler.h, '
      'confirmed in slog2: "Cannot assign to non-existent property '
@@ -122,6 +126,37 @@ def check_page_layout(path, lines, errors):
                 % (rel, lineno))
 
 
+def check_header_access(errors):
+    """Every Q_INVOKABLE / Q_PROPERTY read from QML must be in a public
+    section.  moc registers private ones too, the link succeeds, host tests
+    pass — and the QML engine still cannot see the method
+    (device log: "Result of expression 'ha.dashboardModel' [undefined] is
+    not a function").  Found the hard way on device 0.2.0.71."""
+    header = os.path.join(os.path.dirname(__file__), "..", "app", "src", "habb.h")
+    with open(header, "r", encoding="utf-8") as f:
+        lines = f.readlines()
+    access = "private"  # class default until an access specifier appears
+    for lineno, line in enumerate(lines, 1):
+        stripped = line.strip()
+        m = re.match(r"^(public|private|protected|signals)(?:\s+slots)?:", stripped)
+        if m:
+            access = "signals" if m.group(1) == "signals" else m.group(1)
+            continue
+        if stripped.startswith("//") or stripped.startswith("*"):
+            continue
+        if access != "public" and access != "signals":
+            if re.search(r"\bQ_INVOKABLE\b", line):
+                errors.append(
+                    "app/src/habb.h:%d: Q_INVOKABLE in a %s section: the QML "
+                    "engine cannot call it. Move it under a public: label"
+                    % (lineno, access))
+            if re.search(r"\bQ_PROPERTY\b", line):
+                errors.append(
+                    "app/src/habb.h:%d: Q_PROPERTY in a %s section: QML "
+                    "cannot read it. Move it under a public: label"
+                    % (lineno, access))
+
+
 def find_assets():
     out = []
     for root, _dirs, files in os.walk(ASSETS):
@@ -137,6 +172,7 @@ def main():
         print("FAIL: no .qml assets found under", ASSETS)
         return 1
     errors = []
+    check_header_access(errors)
     for path in files:
         with open(path, "r", encoding="utf-8") as f:
             lines = f.readlines()

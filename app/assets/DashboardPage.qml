@@ -118,9 +118,11 @@ Page {
                                             entityRow.client.toggleCard(
                                                         ListItemData.e.entity_id,
                                                         ListItemData.e.domain, checked);
-                                            checked = Qt.binding(function() {
-                                                return ListItemData.e.state == "on";
-                                            });
+                                            // no Qt.binding() restore here: it does
+                                            // not exist in Cascades QML 1.2 (device
+                                            // log: "Qt.binding [undefined]"), and the
+                                            // declarative `checked:` binding survives
+                                            // both taps and model updates
                                         }
                                         verticalAlignment: VerticalAlignment.Center
                                     }
