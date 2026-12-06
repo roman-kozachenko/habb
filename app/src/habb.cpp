@@ -71,9 +71,12 @@ int HaClient::dashboardIndex() const { return m_dashboardIndex; }
 
 QString HaClient::dashboardTitle() const
 {
-    const QVariantList dashes = dashboards();
-    if (m_dashboardIndex >= 0 && m_dashboardIndex < dashes.size())
-        return Dash::firstViewTitle(dashes.at(m_dashboardIndex).toMap());
+    // NB: dashboards() returns menu rows without views; the page heading
+    // needs the raw dashboard map with its views
+    const QVariantList dash = m_dashboards.toMap()
+            .value(QLatin1String("dashboards")).toList();
+    if (m_dashboardIndex >= 0 && m_dashboardIndex < dash.size())
+        return Dash::firstViewTitle(dash.at(m_dashboardIndex).toMap());
     return QLatin1String("HABB");
 }
 
