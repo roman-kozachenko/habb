@@ -219,6 +219,13 @@ private slots:
     void onWsOpened();
     void onWsMessage(const QString &json);
     void onWsFailed(const QString &error);
+    // step 6: the persistent live socket (subscribe_events state_changed)
+    void startLiveWs();
+    void onLiveWsOpened();
+    void onLiveWsMessage(const QString &json);
+    void onLiveWsFailed(const QString &error);
+    void onLiveWsClosed();
+    void sendLivePing();
     void sslIgnore(QNetworkReply *reply);
     void rebuildTabs();        // left menu: dashboard + to-do list tabs
 
@@ -274,6 +281,11 @@ private:
 
     // layout fetch over the websocket
     HaWs *m_ws;
+    QPointer<HaWs> m_liveWs; // step 6: kept open for state_changed events
+    QTimer *m_pingTimer;     // client ping every LivePingSec
+    QTimer *m_pongTimer;     // watchdog: server pong within LivePongSec
+    int m_liveRetrySec;      // reconnect backoff
+    int m_liveWsNextId;
     bool m_layoutFetching;
     bool m_layoutStale;
     int m_wsNextId;          // id of the next websocket command

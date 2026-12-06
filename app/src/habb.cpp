@@ -128,6 +128,11 @@ HaClient::HaClient(QObject *parent)
     , m_pipelineFetching(false)
     , m_assistTabIndex(-1)
     , m_detailEntityId(QString())
+    , m_liveWs(0)
+    , m_pingTimer(0)
+    , m_pongTimer(0)
+    , m_liveRetrySec(0)
+    , m_liveWsNextId(1)
 {
     qsrand(static_cast<uint>(QDateTime::currentMSecsSinceEpoch() & 0x7fffffff));
     connect(this, SIGNAL(dashboardsChanged()), this, SLOT(rebuildTabs()));
@@ -137,6 +142,15 @@ HaClient::HaClient(QObject *parent)
     m_lightDebounce->setSingleShot(true);
     m_lightDebounce->setInterval(400);
     connect(m_lightDebounce, SIGNAL(timeout()), this, SLOT(sendLightCommand()));
+    // step 6: keep the live socket healthy — client ping, server pong
+    // watchdog, reconnect with backoff when either side goes quiet
+    m_pingTimer = new QTimer(this);
+    m_pingTimer->setInterval(30 * 1000);
+    connect(m_pingTimer, SIGNAL(timeout()), this, SLOT(sendLivePing()));
+    m_pongTimer = new QTimer(this);
+    m_pongTimer->setSingleShot(true);
+    m_pongTimer->setInterval(15 * 1000);
+    connect(m_pongTimer, SIGNAL(timeout()), this, SLOT(onLiveWsClosed()));
 }
 
 ArrayDataModel *HaClient::model() { return m_model; }
@@ -499,6 +513,7 @@ void HaClient::init()
         setLoggedIn(true);
         refresh();
         fetchPipelines();
+        startLiveWs();
     } else {
         qDebug() << "habb: init -> login sheet (" << error << ")";
         setLoggedIn(false); // C++ opens the login sheet
@@ -543,6 +558,7 @@ void HaClient::onLoginReply()
         setStatus(QLatin1String("logged in"));
         refresh();
         fetchPipelines();
+        startLiveWs();
     } else if (status.toInt() == 401) {
         setLoginError(QLatin1String("Invalid token (401)"));
     } else {
@@ -554,6 +570,14 @@ void HaClient::onLoginReply()
 
 void HaClient::logout()
 {
+    m_pingTimer->stop();
+    m_pongTimer->stop();
+    if (m_liveWs) {
+        disconnect(m_liveWs, SIGNAL(closed()), this, SLOT(onLiveWsClosed()));
+        m_liveWs->stop();
+        m_liveWs->deleteLater();
+        m_liveWs = 0;
+    }
     dropCreds();
     m_url.clear();
     m_token.clear();
@@ -1322,6 +1346,143 @@ void HaClient::onDetailOptionSelected()
         payload[QLatin1String("fan_speed")] = value;
         service(QLatin1String("vacuum"), QLatin1String("set_fan_speed"), payload);
     }
+}
+
+// --- step 6: live updates ---------------------------------------------------
+
+// Open the persistent live socket (after login/init). The layout socket is
+// separate: its lifetime is one fetch.
+void HaClient::startLiveWs()
+{
+    if (m_url.isEmpty())
+        return;
+    // drop any dead instance silently: its closed()/failed() must not
+    // schedule another reconnect behind our back
+    if (m_liveWs) {
+        disconnect(m_liveWs, 0, this, 0);
+        m_liveWs->stop();
+        m_liveWs->deleteLater();
+        m_liveWs = 0;
+    }
+    m_liveWsNextId = 1;
+    m_liveRetrySec = 0;
+    m_liveWs = new HaWs(this);
+    connect(m_liveWs, SIGNAL(opened()), this, SLOT(onLiveWsOpened()));
+    connect(m_liveWs, SIGNAL(message(QString)), this, SLOT(onLiveWsMessage(QString)));
+    connect(m_liveWs, SIGNAL(failed(QString)), this, SLOT(onLiveWsFailed(QString)));
+    connect(m_liveWs, SIGNAL(closed()), this, SLOT(onLiveWsClosed()));
+    m_liveWs->start(m_url, m_token);
+}
+
+void HaClient::onLiveWsOpened()
+{
+    QVariantMap auth;
+    auth[QLatin1String("type")] = QLatin1String("auth");
+    auth[QLatin1String("access_token")] = m_token;
+    m_liveWs->sendText(QString::fromUtf8(Dash::jsonBody(auth)));
+}
+
+void HaClient::onLiveWsMessage(const QString &jsonIn)
+{
+    JsonDataAccess jda;
+    QByteArray raw = jsonIn.toUtf8();
+    QBuffer buffer(&raw);
+    buffer.open(QIODevice::ReadOnly);
+    const QVariantMap msg = jda.load(&buffer).toMap();
+    if (msg.isEmpty())
+        return;
+    const QString type = msg.value(QLatin1String("type")).toString();
+
+    if (type == QLatin1String("auth_required")) { // server restart: auth again
+        onLiveWsOpened();
+        return;
+    }
+    if (type == QLatin1String("auth_ok")) {
+        QVariantMap cmd;
+        cmd[QLatin1String("id")] = m_liveWsNextId++;
+        cmd[QLatin1String("type")] = QLatin1String("subscribe_events");
+        cmd[QLatin1String("event_type")] = QLatin1String("state_changed");
+        m_liveWs->sendText(QString::fromUtf8(Dash::jsonBody(cmd)));
+        m_pingTimer->start();
+        m_pongTimer->start(); // the auth_ok itself proves liveness
+        qDebug() << "habb: live ws subscribed to state_changed";
+        return;
+    }
+    if (type == QLatin1String("auth_invalid")) {
+        m_pingTimer->stop();
+        m_pongTimer->stop();
+        setLoginError(QLatin1String("Token rejected (401)"));
+        setLoggedIn(false);
+        return;
+    }
+    if (type == QLatin1String("pong")) {
+        m_pongTimer->start(); // restart the watchdog
+        return;
+    }
+    if (type == QLatin1String("result")) {
+        // subscription confirm / command errors are logged and ignored
+        if (!msg.value(QLatin1String("success")).toBool())
+            qDebug() << "habb: live ws command failed:" << jsonIn.left(200);
+        return;
+    }
+    if (type != QLatin1String("event"))
+        return;
+
+    const QVariantMap row = Dash::stateChangedRow(msg);
+    if (row.isEmpty())
+        return;
+    const QString entityId = row.value(QLatin1String("entity_id")).toString();
+    // C9: attributes are only kept for the visible-dashboards set
+    if (!m_wanted.contains(entityId))
+        return;
+    m_states.insert(entityId, row);
+    // in-place row update: the list keeps its scroll position
+    QHash<QString, QVariantMap> one;
+    one.insert(entityId, m_states.value(entityId));
+    Dash::applyStates(&m_rows, one);
+    syncModel(m_model, m_rows, true);
+    if (entityId == m_detailEntityId)
+        emit detailCardChanged();
+    if (entityId == m_lightCard.value(QLatin1String("entity_id")).toString()) {
+        m_lightCard = Dash::entityCard(entityId, m_lightCard
+                .value(QLatin1String("custom_name")).toString(), m_states);
+        emit lightCardChanged();
+    }
+}
+
+// connection lost or pong watchdog fired: reconnect with backoff
+void HaClient::onLiveWsClosed()
+{
+    // the watchdog timer has no sender; a stale socket does not reconnect
+    if (sender() && sender() != m_liveWs)
+        return;
+    m_pingTimer->stop();
+    m_pongTimer->stop();
+    if (m_url.isEmpty())
+        return;
+    if (m_liveRetrySec == 0)
+        m_liveRetrySec = 5;
+    else if (m_liveRetrySec < 60)
+        m_liveRetrySec *= 2;
+    qDebug() << "habb: live ws closed, reconnect in" << m_liveRetrySec << "s";
+    QTimer::singleShot(m_liveRetrySec * 1000, this, SLOT(startLiveWs()));
+}
+
+void HaClient::onLiveWsFailed(const QString &error)
+{
+    qDebug() << "habb: live ws failed:" << error;
+    onLiveWsClosed();
+}
+
+// client heartbeat: without a pong the watchdog closes the socket
+void HaClient::sendLivePing()
+{
+    if (!m_liveWs)
+        return;
+    QVariantMap ping;
+    ping[QLatin1String("id")] = m_liveWsNextId++;
+    ping[QLatin1String("type")] = QLatin1String("ping");
+    m_liveWs->sendText(QString::fromUtf8(Dash::jsonBody(ping)));
 }
 
 // --- to-do ------------------------------------------------------------------

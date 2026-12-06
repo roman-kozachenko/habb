@@ -631,6 +631,35 @@ QVariantList attrStringList(const QVariantMap &card, const QString &key)
     return out;
 }
 
+// --- step 6: live updates --------------------------------------------------
+
+QVariantMap stateChangedRow(const QVariantMap &eventMessage)
+{
+    if (eventMessage.value(QLatin1String("type")).toString()
+            != QLatin1String("event"))
+        return QVariantMap();
+    const QVariantMap event = eventMessage.value(QLatin1String("event")).toMap();
+    if (event.value(QLatin1String("event_type")).toString()
+            != QLatin1String("state_changed"))
+        return QVariantMap();
+    const QVariantMap data = event.value(QLatin1String("data")).toMap();
+    const QString entityId = data.value(QLatin1String("entity_id")).toString();
+    if (entityId.isEmpty())
+        return QVariantMap();
+    const QVariantMap newState = data.value(QLatin1String("new_state")).toMap();
+    if (newState.isEmpty())
+        return QVariantMap(); // entity removed: keep the last known row
+    const QVariantMap attributes = newState.value(QLatin1String("attributes")).toMap();
+
+    QVariantMap row;
+    row[QLatin1String("entity_id")] = entityId;
+    row[QLatin1String("state")] = newState.value(QLatin1String("state")).toString();
+    row[QLatin1String("name")] = attributes.value(QLatin1String("friendly_name")).toString();
+    row[QLatin1String("unit")] = attributes.value(QLatin1String("unit_of_measurement")).toString();
+    row[QLatin1String("attributes")] = QVariant(attributes);
+    return row;
+}
+
 // --- lovelace config flattening (mirrors scripts/fetch-dashboards.py) ------
 
 QList<QPair<QString, QString> > cardEntities(const QVariantMap &card)

@@ -344,6 +344,52 @@ static void test_detail_domains()
     check("attr list missing key", Dash::attrStringList(card, "nope").isEmpty());
 }
 
+// step 6: state_changed websocket events -> one entity row
+static void test_state_changed_row()
+{
+    std::printf("stateChangedRow:\n");
+
+    // real event shape (HA subscribe_events, state_changed)
+    QVariantMap data;
+    data["entity_id"] = "light.kitchen";
+    QVariantMap ns;
+    ns["state"] = "on";
+    QVariantMap attrs;
+    attrs["friendly_name"] = "Kitchen";
+    attrs["brightness"] = 120;
+    attrs["unit_of_measurement"] = "%";
+    ns["attributes"] = QVariant(attrs);
+    data["new_state"] = QVariant(ns);
+    QVariantMap event;
+    event["event_type"] = "state_changed";
+    event["data"] = QVariant(data);
+    QVariantMap msg;
+    msg["type"] = "event";
+    msg["event"] = QVariant(event);
+
+    const QVariantMap row = Dash::stateChangedRow(msg);
+    check("row parsed", row.value("entity_id").toString() == "light.kitchen"
+          && row.value("state").toString() == "on"
+          && row.value("name").toString() == "Kitchen"
+          && row.value("unit").toString() == "%"
+          && row.value("attributes").toMap().value("brightness").toInt() == 120);
+
+    // not an event message
+    QVariantMap result;
+    result["type"] = "result";
+    check("result ignored", Dash::stateChangedRow(result).isEmpty());
+    // other event types ignored
+    event["event_type"] = "automation_triggered";
+    msg["event"] = QVariant(event);
+    check("other event ignored", Dash::stateChangedRow(msg).isEmpty());
+    // removed entity (empty new_state) ignored, keeps the last known row
+    event["event_type"] = "state_changed";
+    data.remove("new_state");
+    event["data"] = QVariant(data);
+    msg["event"] = QVariant(event);
+    check("removed entity ignored", Dash::stateChangedRow(msg).isEmpty());
+}
+
 static void test_normalizeBaseUrl()
 {
     std::printf("normalizeBaseUrl:\n");
@@ -1039,6 +1085,7 @@ int main()
     test_todoRows();
     test_domains();
     test_detail_domains();
+    test_state_changed_row();
     test_normalizeBaseUrl();
     test_write_file_atomic();
     test_flattenView();

@@ -85,6 +85,14 @@ double climateStep(const QVariantMap &card);
 // as a clean QVariantList of strings
 QVariantList attrStringList(const QVariantMap &card, const QString &key);
 
+// --- step 6: live updates --------------------------------------------------
+
+// Parse one websocket "event" message of event_type state_changed (HA
+// subscribe_events) into a single-entity state row: {"entity_id", "state",
+// "name", "unit", "attributes"}. Empty map when the message is not a usable
+// state_changed (removed entity, other event types).
+QVariantMap stateChangedRow(const QVariantMap &eventMessage);
+
 QVariantMap entityCard(const QString &entityId, const QString &customName,
                        const QHash<QString, QVariantMap> &states);
 
