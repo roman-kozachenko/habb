@@ -151,9 +151,10 @@ Page {
             }
 
             // Clock-style bottom bar: New list (left), big round protruding
-            // "Add item" in the center (Signature placement). "Delete
-            // completed" does not fit on the bar next to them (U11) — it
-            // lives in the page's overflow ("...") menu.
+            // "Add item" in the center (Signature placement). No overflow
+            // menu: single items are deleted through the edit dialog, the
+            // bulk "Delete completed" lives in HaClient::todoDeleteCompleted
+            // (no UI yet).
             actions: [
                 ActionItem {
                     title: "New list"
@@ -173,14 +174,6 @@ Page {
                         itemDescField.text = "";
                         itemDueField.text = "";
                         itemSheet.open();
-                    }
-                },
-                ActionItem {
-                    title: "Delete completed"
-                    imageSource: "asset:///images/trash.png"
-                    ActionBar.placement: ActionBarPlacement.InOverflow
-                    onTriggered: {
-                        ha.todoDeleteCompleted();
                     }
                 }
             ]
