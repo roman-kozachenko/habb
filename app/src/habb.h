@@ -44,7 +44,9 @@ class HaClient : public QObject
 {
     Q_OBJECT
 
-    Q_PROPERTY(bb::cascades::ArrayDataModel *model READ model CONSTANT)
+    // C10: one model per dashboard tab; the page binds its own by index
+    Q_INVOKABLE bb::cascades::ArrayDataModel *dashboardModel(int index) const;
+    Q_INVOKABLE QString dashboardTitleAt(int index) const;
     Q_PROPERTY(bb::cascades::ArrayDataModel *todoModel READ todoModel CONSTANT)
     // Assist chat bubbles: [{role: "user"|"assistant", text}]
     Q_PROPERTY(bb::cascades::ArrayDataModel *assistModel READ assistModel CONSTANT)
@@ -88,7 +90,6 @@ class HaClient : public QObject
 public:
     explicit HaClient(QObject *parent = 0);
 
-    bb::cascades::ArrayDataModel *model();
     bb::cascades::ArrayDataModel *todoModel();
     bb::cascades::ArrayDataModel *assistModel() { return m_assistModel; }
     bool assistBusy() const { return m_assistBusy; }
@@ -244,6 +245,9 @@ private:
     void applyDashboards(const QVariantList &dashboards);
     void finishLayoutFetch();
     void rebuildDashboardRows();
+    // C10: per-dashboard tab models
+    void rebuildDashModels(bool allowInPlace);
+    void applyStatesToDashboards(const QHash<QString, QVariantMap> &delta);
     void syncModel(bb::cascades::ArrayDataModel *model, const QList<QVariantMap> &rows, bool inPlace);
     void post(const QString &path, const QByteArray &body, const char *member,
               int timeoutMs = RequestTimeoutMs);
@@ -267,8 +271,9 @@ private:
     void scrollToAssistEnd(); // keep the newest chat bubble visible
 
     QNetworkAccessManager m_nam;
-    bb::cascades::ArrayDataModel *m_model;
     bb::cascades::ArrayDataModel *m_todoModel;
+    QList<bb::cascades::ArrayDataModel *> m_dashModels; // C10: one per tab
+    QList<QList<QVariantMap> > m_dashRows;              // rows per tab
 
     QString m_url;
     QString m_token;
@@ -276,7 +281,7 @@ private:
     QString m_todoStatus;
 
     QVariant m_dashboards;   // cached/fetched layout: {dashboards: [...]}
-    QVariantList m_sections; // sections of the selected dashboard
+ // sections of the selected dashboard
     int m_dashboardIndex;
 
     // layout fetch over the websocket
@@ -293,7 +298,6 @@ private:
     QHash<int, QVariantMap> m_wsConfigsById; // fetched lovelace configs, by request id (C4)
     int m_wsPending;
 
-    QList<QVariantMap> m_rows;      // dashboard rows (Dash::)
     QList<QVariantMap> m_todoRows;  // todo rows (Dash::)
 
     QHash<QString, QVariantMap> m_states;

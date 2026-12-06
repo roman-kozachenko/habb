@@ -101,7 +101,6 @@ static bool loadVerifyTls()
 }
 HaClient::HaClient(QObject *parent)
     : QObject(parent)
-    , m_model(new ArrayDataModel(this))
     , m_todoModel(new ArrayDataModel(this))
     , m_dashboardIndex(0)
     , m_pendingTodoLists(0)
@@ -153,7 +152,6 @@ HaClient::HaClient(QObject *parent)
     connect(m_pongTimer, SIGNAL(timeout()), this, SLOT(onLiveWsClosed()));
 }
 
-ArrayDataModel *HaClient::model() { return m_model; }
 ArrayDataModel *HaClient::todoModel() { return m_todoModel; }
 QString HaClient::status() const { return m_status; }
 QString HaClient::todoStatus() const { return m_todoStatus; }
@@ -424,6 +422,8 @@ void HaClient::rebuildTabs()
         Page *page = makePage("asset:///DashboardPage.qml");
         if (!page)
             continue;
+        // C10: the page binds its own dashboard's model by index
+        page->setProperty("dashIndex", i);
         // 5.2: the tab content is a NavigationPane so a light card can push
         // its brightness page (probed in step 0)
         NavigationPane *nav = NavigationPane::create();
@@ -587,13 +587,14 @@ void HaClient::logout()
     m_todoLoadedOnce = false;
     m_todoReloadPending = false;
     m_pendingTodoLists = 0;
-    m_model->clear();
+    for (int i = 0; i < m_dashModels.size(); ++i)
+        m_dashModels.at(i)->deleteLater();
+    m_dashModels.clear();
+    m_dashRows.clear();
     m_todoModel->clear();
     // C1: a different server has different dashboards — drop the layout and
     // its on-disk cache, not only the credentials.
     m_dashboards = QVariant();
-    m_sections.clear();
-    m_rows.clear();
     m_dashboardIndex = 0;
     m_selectedTodoList.clear();
     m_wsMeta.clear();
@@ -677,9 +678,7 @@ void HaClient::applyDashboards(const QVariantList &dashboards)
     m_dashboards = root;
     applyWanted();
     emit dashboardsChanged();
-    rebuildDashboardRows();
-    m_rows = Dash::buildRows(m_sections, m_states);
-    syncModel(m_model, m_rows, false);
+    rebuildDashModels(false); // new layout: full reset of every tab
     saveLayoutCache();
 }
 
@@ -901,311 +900,69 @@ void HaClient::syncModel(ArrayDataModel *model, const QList<QVariantMap> &rows, 
     }
 }
 
+// --- C10: one rows list + one ArrayDataModel per dashboard tab --------------
+
+ArrayDataModel *HaClient::dashboardModel(int index) const
+{
+    return (index >= 0 && index < m_dashModels.size()) ? m_dashModels.at(index) : 0;
+}
+
+QString HaClient::dashboardTitleAt(int index) const
+{
+    const QVariantList dash = m_dashboards.toMap()
+            .value(QLatin1String("dashboards")).toList();
+    if (index >= 0 && index < dash.size())
+        return Dash::firstViewTitle(dash.at(index).toMap());
+    return QLatin1String("HABB");
+}
+
+// (Re)create the per-tab rows and models. inPlace per tab: when the row
+// count did not change the model is updated by index, so the ListView keeps
+// its scroll position.
+void HaClient::rebuildDashModels(bool allowInPlace)
+{
+    const QVariantList dash = m_dashboards.toMap()
+            .value(QLatin1String("dashboards")).toList();
+    while (m_dashModels.size() < dash.size()) {
+        m_dashModels.append(new ArrayDataModel(this));
+        m_dashRows.append(QList<QVariantMap>());
+    }
+    while (m_dashModels.size() > dash.size()) {
+        m_dashModels.last()->deleteLater();
+        m_dashModels.removeLast();
+        m_dashRows.removeLast();
+    }
+    for (int i = 0; i < dash.size(); ++i) {
+        const QVariantList sections =
+                Dash::dashboardSections(dash.at(i).toMap());
+        const QList<QVariantMap> rows = Dash::buildRows(sections, m_states);
+        syncModel(m_dashModels.at(i), rows, allowInPlace
+                  && rows.size() == m_dashRows.at(i).size());
+        m_dashRows[i] = rows;
+    }
+}
+
+// Push a states delta (one live event or an optimistic card flip) into every
+// tab's rows; only the tabs that actually changed are re-synced, in place.
+void HaClient::applyStatesToDashboards(const QHash<QString, QVariantMap> &delta)
+{
+    for (int i = 0; i < m_dashModels.size(); ++i) {
+        if (Dash::applyStates(&m_dashRows[i], delta) > 0)
+            syncModel(m_dashModels.at(i), m_dashRows.at(i), true);
+    }
+}
+
 void HaClient::rebuildDashboardRows()
 {
-    const QVariantList dash = m_dashboards.toMap().value(QLatin1String("dashboards")).toList();
-    if (m_dashboardIndex >= dash.size())
-        m_dashboardIndex = 0;
-    if (dash.isEmpty()) {
-        m_sections.clear();
-        return;
-    }
-    const QVariantMap d = dash.at(m_dashboardIndex).toMap();
-    m_sections = Dash::dashboardSections(d);
+    // C10: rows and models are maintained per dashboard tab
+    rebuildDashModels(true);
 }
 
 void HaClient::selectDashboard(int index)
 {
-    if (index == m_dashboardIndex)
-        return;
+    // the tabs are native now; only track which one is open
     m_dashboardIndex = index;
     emit dashboardChanged();
-    rebuildDashboardRows();
-    m_rows = Dash::buildRows(m_sections, m_states);
-    syncModel(m_model, m_rows, false);
-    // states are cached; rows are already fresh
-    setStatus(QLatin1String("dashboard switched"));
-}
-
-void HaClient::selectTodoList(const QString &entityId)
-{
-    if (m_selectedTodoList == entityId)
-        return;
-    m_selectedTodoList = entityId;
-    emit todoSelectionChanged();
-    rebuildTodoRows();
-    if (!m_todoItems.contains(entityId))
-        loadTodos(); // items of this list are not fetched yet
-}
-
-// To-do rows show only the selected list; with no selection the first one.
-void HaClient::rebuildTodoRows()
-{
-    if (m_selectedTodoList.isEmpty() && !m_todoEntities.isEmpty()) {
-        m_selectedTodoList = m_todoEntities.at(0).toMap()
-                .value(QLatin1String("entity_id")).toString();
-        emit todoSelectionChanged();
-    }
-    QVariantList entities;
-    for (int i = 0; i < m_todoEntities.size(); ++i) {
-        const QVariantMap e = m_todoEntities.at(i).toMap();
-        if (m_selectedTodoList.isEmpty()
-                || e.value(QLatin1String("entity_id")).toString() == m_selectedTodoList)
-            entities.append(e);
-    }
-    const int before = m_todoRows.size();
-    m_todoRows = Dash::buildTodoRows(entities, m_todoItems);
-    syncModel(m_todoModel, m_todoRows, m_todoRows.size() == before);
-}
-
-void HaClient::getStates()
-{
-    qDebug() << "habb: getStates" << (m_url + "/api/states");
-    QNetworkRequest request(QUrl(m_url + "/api/states"));
-    request.setRawHeader("Authorization", "Bearer " + m_token.toUtf8());
-    QNetworkReply *reply = m_nam.get(request);
-    sslIgnore(reply);
-    watchReply(reply, RequestTimeoutMs);
-    connect(reply, SIGNAL(finished()), this, SLOT(onStatesReply()));
-}
-
-void HaClient::onStatesReply()
-{
-    QNetworkReply *reply = qobject_cast<QNetworkReply *>(sender());
-    if (!reply)
-        return;
-    reply->deleteLater();
-
-    if (reply->error() != QNetworkReply::NoError) {
-        setStatus(QString::fromLatin1("HTTP error: %1").arg(reply->errorString()));
-        const QVariant status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute);
-        if (status.toInt() == 401) { // saved token stopped working
-            setLoginError(QLatin1String("Token rejected (401), log in again"));
-            setLoggedIn(false);
-        }
-        return;
-    }
-
-    JsonDataAccess jda;
-    const QVariant list = jda.load(reply);
-    if (jda.hasError()) {
-        setStatus(QLatin1String("JSON: ") + jda.error().errorMessage());
-        return;
-    }
-
-    m_states.clear();
-    m_todoEntities.clear();
-    const QList<QVariant> all = list.toList();
-    for (int i = 0; i < all.size(); ++i) {
-        const QVariantMap entity = all.at(i).toMap();
-        const QString entityId = entity.value(QLatin1String("entity_id")).toString();
-        if (entityId.isEmpty())
-            continue;
-        const QVariantMap attributes = entity.value(QLatin1String("attributes")).toMap();
-        QVariantMap row;
-        row[QLatin1String("state")] = entity.value(QLatin1String("state")).toString();
-        row[QLatin1String("name")] = attributes.value(QLatin1String("friendly_name")).toString();
-        row[QLatin1String("unit")] = attributes.value(QLatin1String("unit_of_measurement")).toString();
-        // C9: full attributes only for entities on visible dashboards
-        row[QLatin1String("attributes")] = m_wanted.contains(entityId)
-                ? QVariant(attributes) : QVariant(QVariantMap());
-        m_states.insert(entityId, row);
-
-        if (entityId.startsWith(QLatin1String("todo."))) {
-            QVariantMap todo;
-            todo[QLatin1String("entity_id")] = entityId;
-            todo[QLatin1String("name")] = row.value(QLatin1String("name"));
-            const QString icon = attributes.value(QLatin1String("icon")).toString();
-            todo[QLatin1String("icon")] = icon.isEmpty()
-                    ? QVariant(QLatin1String("mdi:format-list-checks"))
-                    : QVariant(icon);
-            m_todoEntities.append(todo);
-        }
-    }
-
-    rebuildDashboardRows();
-    const int before = m_rows.size();
-    m_rows = Dash::buildRows(m_sections, m_states);
-    syncModel(m_model, m_rows, m_rows.size() == before);
-    // the detail page shows the live card, not the snapshot from openDetail
-    if (!m_detailEntityId.isEmpty())
-        emit detailCardChanged();
-    setStatus(QString::fromLatin1("%1 entities").arg(all.size()));
-    qDebug() << "habb: states reply:" << all.size() << "entities,"
-             << m_todoEntities.size() << "todo lists, pending"
-             << m_pendingTodoLists << "reloadPending" << m_todoReloadPending
-             << "loadedOnce" << m_todoLoadedOnce;
-
-    if (m_pendingTodoLists == 0 && m_todoReloadPending) {
-        m_todoReloadPending = false;
-        loadTodos();
-    } else if (m_pendingTodoLists == 0 && !m_todoLoadedOnce
-               && !m_todoEntities.isEmpty()) {
-        // First states fetch of the session: pull the to-do items so the
-        // left menu gets its to-do tabs (they are built on todoListsChanged,
-        // which only fires after the items arrive).
-        loadTodos();
-    }
-}
-
-// --- dashboard card toggle -------------------------------------------------
-
-void HaClient::toggleCard(const QString &entityId, const QString &domain, bool on)
-{
-    const QString service = on ? QLatin1String("turn_on") : QLatin1String("turn_off");
-    QVariantMap payload;
-    payload[QLatin1String("entity_id")] = entityId;
-    callService(domain, service, payload, SLOT(onServiceReply()));
-    setStatus(QLatin1String("... ") + service + QLatin1Char(' ') + entityId);
-    applyCardState(entityId, on ? "on" : "off"); // optimistic, refresh confirms
-}
-
-// Flip one entity's state in the local rows/model so the UI reacts instantly.
-void HaClient::applyCardState(const QString &entityId, const QString &state)
-{
-    m_states[entityId][QLatin1String("state")] = state;
-    bool changed = false;
-    for (int i = 0; i < m_rows.size(); ++i) {
-        const QVariantMap row = m_rows.at(i);
-        if (row.value(QLatin1String("ItemType")).toString() != QLatin1String("entity"))
-            continue;
-        QVariantMap card = row.value(QLatin1String("e")).toMap();
-        if (card.value(QLatin1String("entity_id")).toString() != entityId)
-            continue;
-        QVariantMap out = row;
-        card[QLatin1String("state")] = state;
-        // keep the second line in sync with the flipped state ("Off" -> "On")
-        card[QLatin1String("display")] = Dash::formatState(card);
-        out[QLatin1String("e")] = card;
-        m_rows[i] = out;
-        changed = true;
-    }
-    if (changed)
-        syncModel(m_model, m_rows, true);
-}
-
-void HaClient::onServiceReply()
-{
-    QNetworkReply *reply = qobject_cast<QNetworkReply *>(sender());
-    if (!reply)
-        return;
-    reply->deleteLater();
-    if (reply->error() != QNetworkReply::NoError) {
-        setStatus(QString::fromLatin1("service error: %1").arg(reply->errorString()));
-    }
-    // HA applies the command asynchronously: refetch all states shortly after
-    // (also reverts the optimistic state flip when the service failed).
-    QTimer::singleShot(TodoRefreshDelayMs, this, SLOT(refresh()));
-}
-
-// 5.2: push the brightness page for a light. The page is created once and
-// reused: the NavigationPane pops it natively with its back button, so the
-// client never pops or deletes it — the stack is checked before pushing.
-// (Earlier version popped+deleted and re-pushed: the stale m_lightPage then
-// made the second open pop the dashboard itself, leaving a back-less page on
-// an empty stack.)
-void HaClient::openLightDetail(const QVariantMap &card)
-{
-    if (!card.value(QLatin1String("entity_id")).toString().startsWith(
-                QLatin1String("light.")))
-        return;
-    m_lightCard = card;
-    emit lightCardChanged();
-    const int pct = Dash::brightnessPercent(card);
-    m_lightBrightness = pct >= 0 ? pct
-            : (card.value(QLatin1String("state")).toString() == QLatin1String("on")
-               ? 100 : 0);
-    emit lightBrightnessChanged();
-
-    Tab *tab = m_pane ? m_pane->activeTab() : 0;
-    NavigationPane *nav = tab ? qobject_cast<NavigationPane *>(tab->content()) : 0;
-    if (!nav) {
-        qDebug() << "habb: openLightDetail: no NavigationPane on the active tab";
-        return;
-    }
-    if (!m_lightPage) {
-        m_lightPage = makePage("asset:///light_detail.qml");
-        if (!m_lightPage)
-            return;
-    }
-    // push only when the page is not on this pane's stack already
-    bool onStack = false;
-    for (int i = 0; i < nav->count(); ++i) {
-        if (nav->at(i) == m_lightPage.data()) {
-            onStack = true;
-            break;
-        }
-    }
-    if (!onStack)
-        nav->push(m_lightPage);
-}
-
-// Pop the light detail page (its title bar back button, from QML). The page
-// object itself stays alive for the next open.
-void HaClient::closeLightDetail()
-{
-    m_lightDebounce->stop();
-    m_pendingLightPct = -1;
-    if (!m_lightPage)
-        return;
-    Tab *tab = m_pane ? m_pane->activeTab() : 0;
-    NavigationPane *nav = tab ? qobject_cast<NavigationPane *>(tab->content()) : 0;
-    if (!nav)
-        return;
-    for (int i = 0; i < nav->count(); ++i) {
-        if (nav->at(i) == m_lightPage.data()) {
-            nav->pop();
-            return;
-        }
-    }
-}
-
-// Slider drags call this continuously; the debounce sends one command per
-// pause. Optimistic: local state/attributes update immediately, refresh
-// confirms.
-void HaClient::setLightBrightness(int pct)
-{
-    if (m_lightCard.isEmpty() || pct == m_lightBrightness)
-        return;
-    m_lightBrightness = pct;
-    emit lightBrightnessChanged();
-    m_pendingLightPct = pct;
-    m_lightDebounce->start();
-}
-
-void HaClient::sendLightCommand()
-{
-    if (m_lightCard.isEmpty() || m_pendingLightPct < 0)
-        return;
-    const QString entityId = m_lightCard.value(QLatin1String("entity_id")).toString();
-    const int pct = m_pendingLightPct;
-    m_pendingLightPct = -1;
-    qDebug() << "habb: light brightness" << entityId << pct << "%";
-    QVariantMap payload;
-    payload[QLatin1String("entity_id")] = entityId;
-    if (pct <= 0) {
-        callService(QLatin1String("light"), QLatin1String("turn_off"), payload,
-                    SLOT(onServiceReply()));
-    } else {
-        payload[QLatin1String("brightness_pct")] = pct;
-        callService(QLatin1String("light"), QLatin1String("turn_on"), payload,
-                    SLOT(onServiceReply()));
-    }
-    // optimistic local update: state + the brightness attribute the display
-    // line is built from
-    QVariantMap attrs = m_states.value(entityId)
-            .value(QLatin1String("attributes")).toMap();
-    if (pct <= 0) {
-        applyCardState(entityId, "off");
-        attrs.remove(QLatin1String("brightness"));
-    } else {
-        applyCardState(entityId, "on");
-        attrs[QLatin1String("brightness")] =
-                static_cast<int>(pct * 255 / 100.0 + 0.5);
-    }
-    m_states[entityId][QLatin1String("attributes")] = attrs;
-    m_rows = Dash::buildRows(m_sections, m_states);
-    syncModel(m_model, m_rows, true);
 }
 
 // --- step 5: shared detail page (climate / media_player / vacuum) -----------
@@ -1436,11 +1193,10 @@ void HaClient::onLiveWsMessage(const QString &jsonIn)
     if (!m_wanted.contains(entityId))
         return;
     m_states.insert(entityId, row);
-    // in-place row update: the list keeps its scroll position
+    // in-place row update: the tab lists keep their scroll positions
     QHash<QString, QVariantMap> one;
     one.insert(entityId, m_states.value(entityId));
-    Dash::applyStates(&m_rows, one);
-    syncModel(m_model, m_rows, true);
+    applyStatesToDashboards(one);
     if (entityId == m_detailEntityId)
         emit detailCardChanged();
     if (entityId == m_lightCard.value(QLatin1String("entity_id")).toString()) {

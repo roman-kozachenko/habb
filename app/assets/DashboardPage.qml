@@ -6,8 +6,11 @@ import bb.cascades 1.2
 // brightness support pushes the brightness page (5.2); any other toggleable
 // row toggles on tap.
 Page {
+    // set from C++ (rebuildTabs): this page's position in the dashboard list
+    property int dashIndex: 0
+
             titleBar: TitleBar {
-                title: ha.dashboardTitle
+                title: ha.dashboardTitleAt(dashIndex)
             }
             Container {
                 layout: StackLayout {
@@ -23,7 +26,7 @@ Page {
 
                 ListView {
                     id: dashboardList
-                    dataModel: ha.model
+                    dataModel: ha.dashboardModel(dashIndex)
                     horizontalAlignment: HorizontalAlignment.Fill
                     verticalAlignment: VerticalAlignment.Fill
 
