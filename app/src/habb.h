@@ -17,6 +17,7 @@ namespace cascades {
 class TabbedPane;
 class Tab;
 class Page;
+class NavigationPane;
 }
 }
 
@@ -39,6 +40,8 @@ class HaClient : public QObject
 
     Q_PROPERTY(bb::cascades::ArrayDataModel *model READ model CONSTANT)
     Q_PROPERTY(bb::cascades::ArrayDataModel *todoModel READ todoModel CONSTANT)
+    // step 0 probe: two sample rows for the ToggleButton-in-delegate test
+    Q_PROPERTY(bb::cascades::ArrayDataModel *probeModel READ probeModel CONSTANT)
     Q_PROPERTY(QString status READ status NOTIFY statusChanged)
     // the one-line "log" under the title bar; hidden by the swipe-down menu
     Q_PROPERTY(bool statusBarVisible READ statusBarVisible NOTIFY statusBarVisibleChanged)
@@ -65,6 +68,7 @@ public:
 
     bb::cascades::ArrayDataModel *model();
     bb::cascades::ArrayDataModel *todoModel();
+    bb::cascades::ArrayDataModel *probeModel() { return m_probeModel; }
     QString status() const;
     bool statusBarVisible() const { return m_statusBarVisible; }
     QString todoStatus() const;
@@ -112,6 +116,9 @@ public:
                                     const QString &summary,
                                     const QString &description,
                                     const QString &due);
+    // --- step 0 probe (temporary): controls check page ---------------------
+    Q_INVOKABLE void probePush();   // push a page onto the probe NavigationPane
+    Q_INVOKABLE void probeLog(const QString &msg); // evidence into slog2
     Q_INVOKABLE void todoDeleteItem(const QString &entityId, const QString &uid);
     // remove every completed item of the selected list
     Q_SLOT void todoDeleteCompleted();
@@ -146,6 +153,8 @@ private slots:
     void onWsFailed(const QString &error);
     void sslIgnore(QNetworkReply *reply);
     void rebuildTabs();        // left menu: dashboard + to-do list tabs
+    void appendProbeTab();     // temporary step-0 controls probe tab
+    bb::cascades::NavigationPane *makeProbePane();
 
 private:
     bool loadCreds(QString *url, QString *token, QString *error);
@@ -175,6 +184,7 @@ private:
     QNetworkAccessManager m_nam;
     bb::cascades::ArrayDataModel *m_model;
     bb::cascades::ArrayDataModel *m_todoModel;
+    bb::cascades::ArrayDataModel *m_probeModel; // step 0 probe rows
 
     QString m_url;
     QString m_token;
@@ -221,6 +231,7 @@ private:
     // per-list edit sheets of the to-do tabs (found by objectName when the
     // tab page is built; used by todoOpenEditor)
     QHash<QString, QPointer<QObject> > m_todoSheets;
+    QPointer<QObject> m_probePane;  // step 0 probe tab (temporary)
 
     bool m_loggedIn;
     QString m_loginError;

@@ -18,6 +18,7 @@
 #include <bb/cascades/SystemDefaults>
 #include <bb/cascades/Tab>
 #include <bb/cascades/TabbedPane>
+#include <bb/cascades/NavigationPane>
 #include <bb/cascades/QmlDocument>
 #include <bb/data/JsonDataAccess>
 
@@ -93,6 +94,7 @@ HaClient::HaClient(QObject *parent)
     : QObject(parent)
     , m_model(new ArrayDataModel(this))
     , m_todoModel(new ArrayDataModel(this))
+    , m_probeModel(new ArrayDataModel(this))
     , m_dashboardIndex(0)
     , m_pendingTodoLists(0)
     , m_todoLoadedOnce(false)
@@ -322,6 +324,84 @@ void HaClient::attachRoot(QObject *root)
     updateLoginSheet();
 }
 
+// --- step 0 probe (temporary): controls check page ---------------------------
+
+// Load one probe section asset; on failure append a visible FAILED label.
+static void probeAddSection(Container *sections, const char *name)
+{
+    const QString asset = QString::fromLatin1("asset:///probe_%1.qml").arg(name);
+    QmlDocument *qml = QmlDocument::create(asset.toUtf8().constData()).parent(sections);
+    if (!qml || qml->hasErrors()) {
+        qDebug() << "habb: probe section" << name << "FAILED (qml errors)";
+        Label *fail = Label::create().text(QString::fromLatin1("%1: FAILED (see log)")
+                                           .arg(name));
+        sections->add(fail);
+        return;
+    }
+    Container *section = qml->createRootObject<Container>();
+    if (!section) {
+        qDebug() << "habb: probe section" << name << "FAILED (root type)";
+        Label *fail = Label::create().text(QString::fromLatin1("%1: FAILED (root)")
+                                           .arg(name));
+        sections->add(fail);
+        return;
+    }
+    sections->add(section);
+    qDebug() << "habb: probe section" << name << "ok";
+}
+
+// The probe tab: a NavigationPane (built in C++) whose first page carries one
+// section per probed control.
+NavigationPane *HaClient::makeProbePane()
+{
+    QmlDocument *qml = QmlDocument::create("asset:///probe.qml").parent(this);
+    if (!qml || qml->hasErrors()) {
+        qDebug() << "habb: probe.qml FAILED";
+        return 0;
+    }
+    NavigationPane *pane = qml->createRootObject<NavigationPane>();
+    if (!pane) {
+        qDebug() << "habb: probe: createRootObject<NavigationPane> FAILED";
+        return 0;
+    }
+    Container *sections = pane->findChild<Container *>("probeSections");
+    if (!sections) {
+        qDebug() << "habb: probe: probeSections container not found";
+        return pane;
+    }
+    static const char *names[] = { "toggle", "slider", "dropdown",
+                                   "datetime", "toast", "activity" };
+    for (int i = 0; i < (int)(sizeof(names) / sizeof(names[0])); ++i)
+        probeAddSection(sections, names[i]);
+    return pane;
+}
+
+void HaClient::probePush()
+{
+    NavigationPane *pane = qobject_cast<NavigationPane *>(m_probePane.data());
+    if (!pane) {
+        qDebug() << "habb: probePush: no pane";
+        return;
+    }
+    QmlDocument *qml = QmlDocument::create("asset:///probe_pushed.qml").parent(this);
+    if (!qml || qml->hasErrors()) {
+        qDebug() << "habb: probe_pushed.qml FAILED";
+        return;
+    }
+    Page *page = qml->createRootObject<Page>();
+    if (!page) {
+        qDebug() << "habb: probePush: createRootObject failed";
+        return;
+    }
+    pane->push(page);
+    qDebug() << "habb: probePush: page pushed";
+}
+
+void HaClient::probeLog(const QString &msg)
+{
+    qDebug() << "habb: probe:" << msg;
+}
+
 // One page instance per tab; every page binds to the same HaClient models.
 bb::cascades::Page *HaClient::makePage(const char *asset)
 {
@@ -404,6 +484,31 @@ void HaClient::rebuildTabs()
 
     if (m_pane->count() > 0)
         m_pane->setActiveTab(m_pane->at(0));
+    appendProbeTab(); // step 0 probe (temporary)
+}
+
+// The step 0 probe tab (temporary) is appended on every rebuild so it is
+// always reachable from the drawer.
+void HaClient::appendProbeTab()
+{
+    if (m_probeModel->isEmpty()) {
+        QVariantMap r1;
+        r1[QLatin1String("title")] = QLatin1String("row one");
+        QVariantMap r2;
+        r2[QLatin1String("title")] = QLatin1String("row two");
+        m_probeModel->append(QVariantList() << r1 << r2);
+    }
+    NavigationPane *probe = makeProbePane();
+    if (!probe)
+        return;
+    m_probePane = probe;
+    Tab *tab = Tab::create();
+    tab->setTitle(QLatin1String("Probe"));
+    tab->setImageSource(QUrl("asset:///images/plus.png"));
+    tab->setContent(probe);
+    if (!probe->parent())
+        probe->setParent(tab);
+    m_pane->add(tab);
 }
 
 void HaClient::updateLoginSheet()
