@@ -816,7 +816,8 @@ static void test_format_state()
     QVariantMap lattrs;
     lattrs["brightness"] = 125;
     lcard["attributes"] = QVariant(lattrs);
-    check("light on · brightness", Dash::formatState(lcard) == "On · 49 %");
+    check("light on · brightness", Dash::formatState(lcard)
+          == QString::fromUtf8("On · 49 %"));
 
     // plain on/off toggleables
     QVariantMap sw;

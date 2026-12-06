@@ -308,7 +308,9 @@ QString formatState(const QVariantMap &card)
         if (domain == QLatin1String("light") && state == QLatin1String("on")) {
             const int pct = brightnessPercent(card);
             if (attrs.contains(QLatin1String("brightness")) && pct >= 0)
-                out += QString::fromLatin1(" · %1 %").arg(pct);
+                // NB: fromUtf8 — fromLatin1 would decode the UTF-8 "·" bytes
+                // as two Latin-1 characters ("Â·", seen on the device)
+                out += QString::fromUtf8(" · %1 %").arg(pct);
         }
         return out;
     }
