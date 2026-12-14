@@ -1527,7 +1527,9 @@ void HaClient::onTodoListReply()
 
     // step 8: after done-toggles the regroup is debounced (regroupTodosSoon);
     // other reloads (add/rename/delete, explicit reload) rebuild at once
-    if (!m_todoRegroupPending)
+    if (m_todoRegroupPending)
+        m_todoRegroupTimer->start(1000);
+    else
         rebuildTodoRows();
     setTodoStatus(QLatin1String("ok"));
     emit todoListsChanged();
@@ -1621,6 +1623,13 @@ void HaClient::applyTodoDone(const QString &entityId, const QString &uid, bool d
 
 void HaClient::regroupTodosSoon()
 {
+    // a loadTodos may be in flight (it clears m_todoItems at the start);
+    // rebuilding then would flash "No items yet" — wait for it to land
+    if (m_pendingTodoLists > 0) {
+        m_todoRegroupPending = true;
+        m_todoRegroupTimer->start(500);
+        return;
+    }
     m_todoRegroupPending = false;
     rebuildTodoRows();
 }
