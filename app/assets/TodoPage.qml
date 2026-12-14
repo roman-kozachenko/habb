@@ -193,6 +193,24 @@ Page {
                     }
                 },
                 ActionItem {
+                    // no placement: the overflow menu on the RIGHT side of
+                    // the bar, opposite "New list". Two-tap confirm: the
+                    // first tap arms (title changes for 3 s), the second
+                    // within that window deletes the current list.
+                    property int armedAt: 0
+                    title: (Date.now() - armedAt < 3000)
+                           ? "Tap again to delete the list" : "Delete list"
+                    imageSource: "asset:///images/trash.png"
+                    onTriggered: {
+                        if (Date.now() - armedAt < 3000) {
+                            ha.todoDeleteList(ha.currentTodoListId);
+                            armedAt = 0;
+                        } else {
+                            armedAt = Date.now();
+                        }
+                    }
+                },
+                ActionItem {
                     title: "Add item"
                     imageSource: "asset:///images/plus.png"
                     ActionBar.placement: ActionBarPlacement.Signature

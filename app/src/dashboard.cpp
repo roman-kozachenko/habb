@@ -672,6 +672,24 @@ QString formatDueIso(const QVariant &picked)
     return dt.toString(Qt::ISODate);
 }
 
+// --- todo list deletion (step 8) ------------------------------------------
+
+QString findTodoListEntryId(const QVariantList &configEntries,
+                            const QString &listTitle)
+{
+    for (int i = 0; i < configEntries.size(); ++i) {
+        const QVariantMap e = configEntries.at(i).toMap();
+        const QString domain = e.value(QLatin1String("domain")).toString();
+        // to-do lists created in the HA UI are local_todo (or shopping_list)
+        // config entries; match by domain + title (the list's friendly name)
+        if ((domain == QLatin1String("local_todo")
+             || domain == QLatin1String("shopping_list"))
+                && e.value(QLatin1String("title")).toString() == listTitle)
+            return e.value(QLatin1String("entry_id")).toString();
+    }
+    return QString();
+}
+
 // --- step 6: live updates --------------------------------------------------
 
 QVariantMap stateChangedRow(const QVariantMap &eventMessage)

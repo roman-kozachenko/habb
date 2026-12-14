@@ -92,6 +92,15 @@ QVariantList attrStringList(const QVariantMap &card, const QString &key);
 // Empty input -> empty string.
 QString formatDueIso(const QVariant &picked);
 
+// --- todo list deletion (step 8) ------------------------------------------
+
+// HA has no REST service to delete a to-do list; the UI deletes the list's
+// config entry over the websocket (config_entries/remove). This finds the
+// entry id by the list's title in a config_entries/list result. Empty when
+// not found.
+QString findTodoListEntryId(const QVariantList &configEntries,
+                            const QString &listTitle);
+
 // --- step 6: live updates --------------------------------------------------
 
 // Parse one websocket "event" message of event_type state_changed (HA

@@ -76,7 +76,7 @@ docker run --rm -v "$ROOT:/src" -w /src "$IMAGE" bash -c '
 if nm -D --undefined-only "$ROOT/build/ui/app/libhabb.so" \
         | grep -qE "HaClient|HaWs|Dash::"; then
     echo "build.sh: unresolved own-class symbols in libhabb.so:" >&2
-    nm -D --undefined-only "$ROOT/build/ui/app/libhabb.so" | grep -E "HaClient|HaWs|Dash::" >&2
+    nm -D --undefined-only "$ROOT/build/ui/app/libhabb.so" | grep -E "HaClient|HaWs|HaApi|Dash::|Settings" >&2
     exit 1
 fi
 

@@ -53,6 +53,10 @@ HaClient::HaClient(QObject *parent)
     , m_todoModel(new ArrayDataModel(this))
     , m_dashboardIndex(0)
     , m_pendingTodoLists(0)
+    , m_todoRegroupTimer(0)
+    , m_todoRegroupPending(false)
+    , m_adminWs(0)
+    , m_adminWsNextId(1)
     , m_todoGeneration(0)
     , m_todoLoadedOnce(false)
     , m_ws(0)
@@ -87,6 +91,10 @@ HaClient::HaClient(QObject *parent)
 {
     qsrand(static_cast<uint>(QDateTime::currentMSecsSinceEpoch() & 0x7fffffff));
     m_api.setVerifyTls(m_verifyTls);
+    // step 8: debounce the Completed regroup after done-toggles
+    m_todoRegroupTimer = new QTimer(this);
+    m_todoRegroupTimer->setSingleShot(true);
+    connect(m_todoRegroupTimer, SIGNAL(timeout()), this, SLOT(regroupTodosSoon()));
     connect(this, SIGNAL(dashboardsChanged()), this, SLOT(rebuildTabs()));
     connect(this, SIGNAL(todoListsChanged()), this, SLOT(rebuildTabs()));
     // 5.2: slider drags spam setLightBrightness; one command per pause
@@ -771,6 +779,8 @@ void HaClient::refresh()
     }
     setStatus(QLatin1String("loading..."));
     getStates();
+    if (!m_todoEntities.isEmpty())
+        loadTodos(); // step 8: Reload refreshes the todo lists too
     if (stale)
         reloadLayout();
 }
@@ -1515,7 +1525,10 @@ void HaClient::onTodoListReply()
     if (m_pendingTodoLists > 0)
         return; // more lists are still coming
 
-    rebuildTodoRows();
+    // step 8: after done-toggles the regroup is debounced (regroupTodosSoon);
+    // other reloads (add/rename/delete, explicit reload) rebuild at once
+    if (!m_todoRegroupPending)
+        rebuildTodoRows();
     setTodoStatus(QLatin1String("ok"));
     emit todoListsChanged();
 }
@@ -1597,8 +1610,19 @@ void HaClient::applyTodoDone(const QString &entityId, const QString &uid, bool d
             changed = true;
         }
     }
-    if (changed)
+    if (changed) {
         syncModel(m_todoModel, m_todoRows, true);
+        // step 8: the check flips now, the row moves to Completed only after
+        // the debounce (regroupTodosSoon) — no list jumping on every tap
+        m_todoRegroupPending = true;
+        m_todoRegroupTimer->start(1000);
+    }
+}
+
+void HaClient::regroupTodosSoon()
+{
+    m_todoRegroupPending = false;
+    rebuildTodoRows();
 }
 
 void HaClient::todoOpenEditor(const QString &entityId, const QString &uid,
@@ -1696,6 +1720,118 @@ void HaClient::todoDeleteCompleted()
 
 // A new list is a local_todo config entry, created through the config flow:
 // create the flow, then answer its single form field (todo_list_name).
+// --- step 8: delete a whole to-do list -------------------------------------
+// HA has no REST service for this: the list is a config entry (local_todo /
+// shopping_list) and the UI deletes it via config_entries/remove over the
+// websocket. One-shot socket: list the entries, match by title, remove.
+
+void HaClient::todoDeleteList(const QString &entityId)
+{
+    QString title;
+    for (int i = 0; i < m_todoEntities.size(); ++i) {
+        const QVariantMap e = m_todoEntities.at(i).toMap();
+        if (e.value(QLatin1String("entity_id")).toString() == entityId) {
+            title = e.value(QLatin1String("name")).toString();
+            break;
+        }
+    }
+    if (title.isEmpty()) {
+        setTodoStatus(QLatin1String("unknown list"));
+        return;
+    }
+    if (m_adminWs) {
+        disconnect(m_adminWs, 0, this, 0);
+        m_adminWs->stop();
+        m_adminWs->deleteLater();
+        m_adminWs = 0;
+    }
+    m_adminDeleteTitle = title;
+    m_adminWsNextId = 1;
+    m_adminWs = new HaWs(this);
+    connect(m_adminWs, SIGNAL(opened()), this, SLOT(onAdminWsOpened()));
+    connect(m_adminWs, SIGNAL(message(QString)), this, SLOT(onAdminWsMessage(QString)));
+    connect(m_adminWs, SIGNAL(failed(QString)), this, SLOT(onAdminWsFailed(QString)));
+    connect(m_adminWs, SIGNAL(closed()), this, SLOT(onAdminWsClosed()));
+    setTodoStatus(QLatin1String("deleting list..."));
+    m_adminWs->start(m_url, m_token);
+}
+
+void HaClient::onAdminWsOpened()
+{
+    QVariantMap auth;
+    auth[QLatin1String("type")] = QLatin1String("auth");
+    auth[QLatin1String("access_token")] = m_token;
+    m_adminWs->sendText(QString::fromUtf8(Dash::jsonBody(auth)));
+}
+
+void HaClient::onAdminWsMessage(const QString &jsonIn)
+{
+    JsonDataAccess jda;
+    QByteArray raw = jsonIn.toUtf8();
+    QBuffer buffer(&raw);
+    buffer.open(QIODevice::ReadOnly);
+    const QVariantMap msg = jda.load(&buffer).toMap();
+    if (msg.isEmpty())
+        return;
+    const QString type = msg.value(QLatin1String("type")).toString();
+
+    if (type == QLatin1String("auth_ok")) {
+        QVariantMap cmd;
+        cmd[QLatin1String("id")] = m_adminWsNextId++;
+        cmd[QLatin1String("type")] = QLatin1String("config_entries/list");
+        m_adminWs->sendText(QString::fromUtf8(Dash::jsonBody(cmd)));
+        return;
+    }
+    if (type != QLatin1String("result"))
+        return;
+    const int id = msg.value(QLatin1String("id")).toInt();
+    if (id == 1) {
+        if (!msg.value(QLatin1String("success")).toBool()) {
+            setTodoStatus(QLatin1String("delete failed: list not readable"));
+            m_adminWs->stop();
+            return;
+        }
+        const QString entryId = Dash::findTodoListEntryId(
+                    msg.value(QLatin1String("result")).toList(), m_adminDeleteTitle);
+        if (entryId.isEmpty()) {
+            setTodoStatus(QLatin1String("delete failed: no config entry for ")
+                          + m_adminDeleteTitle);
+            m_adminWs->stop();
+            return;
+        }
+        QVariantMap cmd;
+        cmd[QLatin1String("id")] = m_adminWsNextId++;
+        cmd[QLatin1String("type")] = QLatin1String("config_entries/remove");
+        cmd[QLatin1String("entry_id")] = entryId;
+        m_adminWs->sendText(QString::fromUtf8(Dash::jsonBody(cmd)));
+        return;
+    }
+    if (id == 2) {
+        if (msg.value(QLatin1String("success")).toBool()) {
+            setTodoStatus(QLatin1String("list deleted"));
+            refresh(); // states + todo lists drop the removed entity
+        } else {
+            setTodoStatus(QLatin1String("delete failed"));
+        }
+        m_adminWs->stop();
+        return;
+    }
+}
+
+void HaClient::onAdminWsFailed(const QString &error)
+{
+    qDebug() << "habb: admin ws failed:" << error;
+    setTodoStatus(QLatin1String("delete failed: ") + error);
+}
+
+void HaClient::onAdminWsClosed()
+{
+    if (sender() == m_adminWs) {
+        m_adminWs->deleteLater();
+        m_adminWs = 0;
+    }
+}
+
 void HaClient::todoNewList(const QString &title)
 {
     m_newListTitle = title;

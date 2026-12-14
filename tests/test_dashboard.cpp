@@ -269,6 +269,32 @@ static void test_todoRows()
           && (iso.contains("+") || iso.contains("-")),
           iso.toStdString().c_str());
     check("due iso: invalid -> empty", formatDueIso(QVariant()) == "");
+
+    // findTodoListEntryId: match a local_todo config entry by title
+    QVariantList entries;
+    QVariantMap e1;
+    e1["domain"] = "local_todo";
+    e1["title"] = "Ha bb";
+    e1["entry_id"] = "aaa111";
+    entries.append(e1);
+    QVariantMap e2;
+    e2["domain"] = "shopping_list";
+    e2["title"] = "Shopping list";
+    e2["entry_id"] = "bbb222";
+    entries.append(e2);
+    QVariantMap e3;
+    e3["domain"] = "hue";
+    e3["title"] = "Ha bb"; // same title but not a todo domain
+    e3["entry_id"] = "ccc333";
+    entries.append(e3);
+    check("entry: local_todo matched by title",
+          findTodoListEntryId(entries, "Ha bb") == "aaa111");
+    check("entry: shopping_list matched",
+          findTodoListEntryId(entries, "Shopping list") == "bbb222");
+    check("entry: non-todo domain ignored",
+          findTodoListEntryId(entries, "Ha bb") != "ccc333");
+    check("entry: unknown title -> empty",
+          findTodoListEntryId(entries, "no such list").isEmpty());
 }
 
 static void test_domains()

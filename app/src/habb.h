@@ -168,6 +168,9 @@ public:
                                  const QString &description = QString(),
                                  const QString &due = QString());
     Q_INVOKABLE void todoToggle(const QString &entityId, const QString &uid, bool done);
+    // delete the whole to-do list (its config entry) over a one-shot
+    // websocket: config_entries/list, then config_entries/remove
+    Q_INVOKABLE void todoDeleteList(const QString &entityId);
     Q_INVOKABLE void todoRename(const QString &entityId, const QString &uid,
                                 const QString &summary,
                                 const QString &description = QString(),
@@ -210,6 +213,11 @@ private slots:
     void onServiceReply();     // toggle_card: refresh states after HA applied it
     void onTodoListReply();    // one get_items response
     void onTodoMutationReply();
+    void onAdminWsOpened();    // one-shot socket for todo list deletion
+    void onAdminWsMessage(const QString &json);
+    void onAdminWsFailed(const QString &error);
+    void onAdminWsClosed();
+    void regroupTodosSoon();   // debounce for the Completed regroup
     void onFlowCreateReply();
     void onFlowFinishReply();
     void onLoginReply();       // GET /api/ result of login()
@@ -313,6 +321,11 @@ private:
 
     QHash<QString, QList<QVariantMap> > m_todoItems;
     int m_pendingTodoLists;
+    QTimer *m_todoRegroupTimer; // step 8: debounce the Completed regroup
+    bool m_todoRegroupPending;
+    HaWs *m_adminWs;            // one-shot socket for todoDeleteList
+    QString m_adminDeleteTitle; // list title being deleted
+    int m_adminWsNextId;
     int m_todoGeneration; // C5: bumped on every loadTodos; stale replies are dropped
     bool m_todoReloadPending;
     bool m_todoLoadedOnce; // todo items fetched at least once this session
