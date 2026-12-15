@@ -213,10 +213,8 @@ private slots:
     void onServiceReply();     // toggle_card: refresh states after HA applied it
     void onTodoListReply();    // one get_items response
     void onTodoMutationReply();
-    void onAdminWsOpened();    // one-shot socket for todo list deletion
-    void onAdminWsMessage(const QString &json);
-    void onAdminWsFailed(const QString &error);
-    void onAdminWsClosed();
+    void onConfigEntriesReply(); // REST list before deleting a todo list
+    void onConfigEntryDeleted(); // REST DELETE of the list's config entry
     void regroupTodosSoon();   // debounce for the Completed regroup
     void onFlowCreateReply();
     void onFlowFinishReply();
@@ -323,9 +321,7 @@ private:
     int m_pendingTodoLists;
     QTimer *m_todoRegroupTimer; // step 8: debounce the Completed regroup
     bool m_todoRegroupPending;
-    HaWs *m_adminWs;            // one-shot socket for todoDeleteList
     QString m_adminDeleteTitle; // list title being deleted
-    int m_adminWsNextId;
     int m_todoGeneration; // C5: bumped on every loadTodos; stale replies are dropped
     bool m_todoReloadPending;
     bool m_todoLoadedOnce; // todo items fetched at least once this session

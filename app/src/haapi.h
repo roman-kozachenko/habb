@@ -36,6 +36,11 @@ public:
     QNetworkReply *post(const QString &path, const QByteArray &body,
                         QObject *receiver, const char *slot, int timeoutMs);
 
+    // DELETE <baseUrl><path> with the stored token (e.g. removing a config
+    // entry: DELETE /api/config/config_entries/entry/<entry_id>)
+    QNetworkReply *del(const QString &path, QObject *receiver,
+                       const char *slot, int timeoutMs);
+
     // POST /api/services/<domain>/<service> (C3: body via Dash::jsonBody)
     void callService(const QString &domain, const QString &service,
                      const QVariantMap &payload, QObject *receiver,

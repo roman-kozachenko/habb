@@ -70,6 +70,17 @@ QNetworkReply *HaApi::post(const QString &path, const QByteArray &body,
     return reply;
 }
 
+QNetworkReply *HaApi::del(const QString &path, QObject *receiver,
+                          const char *slot, int timeoutMs)
+{
+    qDebug() << "habb: delete" << (m_baseUrl + path);
+    QNetworkRequest request(QUrl(m_baseUrl + path));
+    request.setRawHeader("Authorization", "Bearer " + m_token.toUtf8());
+    QNetworkReply *reply = m_nam->sendCustomRequest(request, "DELETE");
+    attach(reply, receiver, slot, timeoutMs);
+    return reply;
+}
+
 void HaApi::callService(const QString &domain, const QString &service,
                         const QVariantMap &payload, QObject *receiver,
                         const char *slot, int timeoutMs)

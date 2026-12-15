@@ -197,11 +197,16 @@ Page {
                     // the bar, opposite "New list". Two-tap confirm: the
                     // first tap arms (title changes for 3 s), the second
                     // within that window deletes the current list.
-                    property int armedAt: 0
+                    // NB: variant, not int — Date.now() (~1.8e12) overflows
+                    // a QML int property (clamps to 2147483647) and the
+                    // second tap would never count as armed
+                    property variant armedAt: 0
                     title: (Date.now() - armedAt < 3000)
                            ? "Tap again to delete the list" : "Delete list"
                     imageSource: "asset:///images/trash.png"
                     onTriggered: {
+                        console.log("habb: delete-list tap, armedAt=" + armedAt
+                                    + " now=" + Date.now());
                         if (Date.now() - armedAt < 3000) {
                             ha.todoDeleteList(ha.currentTodoListId);
                             armedAt = 0;

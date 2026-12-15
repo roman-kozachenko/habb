@@ -55,8 +55,6 @@ HaClient::HaClient(QObject *parent)
     , m_pendingTodoLists(0)
     , m_todoRegroupTimer(0)
     , m_todoRegroupPending(false)
-    , m_adminWs(0)
-    , m_adminWsNextId(1)
     , m_todoGeneration(0)
     , m_todoLoadedOnce(false)
     , m_ws(0)
@@ -1736,6 +1734,7 @@ void HaClient::todoDeleteCompleted()
 
 void HaClient::todoDeleteList(const QString &entityId)
 {
+    qDebug() << "habb: todoDeleteList" << entityId;
     QString title;
     for (int i = 0; i < m_todoEntities.size(); ++i) {
         const QVariantMap e = m_todoEntities.at(i).toMap();
@@ -1748,96 +1747,50 @@ void HaClient::todoDeleteList(const QString &entityId)
         setTodoStatus(QLatin1String("unknown list"));
         return;
     }
-    if (m_adminWs) {
-        disconnect(m_adminWs, 0, this, 0);
-        m_adminWs->stop();
-        m_adminWs->deleteLater();
-        m_adminWs = 0;
-    }
     m_adminDeleteTitle = title;
-    m_adminWsNextId = 1;
-    m_adminWs = new HaWs(this);
-    connect(m_adminWs, SIGNAL(opened()), this, SLOT(onAdminWsOpened()));
-    connect(m_adminWs, SIGNAL(message(QString)), this, SLOT(onAdminWsMessage(QString)));
-    connect(m_adminWs, SIGNAL(failed(QString)), this, SLOT(onAdminWsFailed(QString)));
-    connect(m_adminWs, SIGNAL(closed()), this, SLOT(onAdminWsClosed()));
     setTodoStatus(QLatin1String("deleting list..."));
-    m_adminWs->start(m_url, m_token);
+    // pure REST: the entry list is the view GET /api/config/config_entries/entry,
+    // the removal is DELETE /api/config/config_entries/entry/<entry_id>
+    // (verified against HA 2026.11: the websocket has no list/remove
+    // commands for config entries — both answer unknown_command)
+    m_api.get(QLatin1String("/api/config/config_entries/entry"), this,
+              SLOT(onConfigEntriesReply()), RequestTimeoutMs);
 }
 
-void HaClient::onAdminWsOpened()
+void HaClient::onConfigEntriesReply()
 {
-    QVariantMap auth;
-    auth[QLatin1String("type")] = QLatin1String("auth");
-    auth[QLatin1String("access_token")] = m_token;
-    m_adminWs->sendText(QString::fromUtf8(Dash::jsonBody(auth)));
-}
-
-void HaClient::onAdminWsMessage(const QString &jsonIn)
-{
+    QNetworkReply *reply = qobject_cast<QNetworkReply *>(sender());
+    if (!reply)
+        return;
+    reply->deleteLater();
+    if (reply->error() != QNetworkReply::NoError) {
+        setTodoStatus(QLatin1String("delete failed: entries unreadable"));
+        return;
+    }
     JsonDataAccess jda;
-    QByteArray raw = jsonIn.toUtf8();
-    QBuffer buffer(&raw);
-    buffer.open(QIODevice::ReadOnly);
-    const QVariantMap msg = jda.load(&buffer).toMap();
-    if (msg.isEmpty())
-        return;
-    const QString type = msg.value(QLatin1String("type")).toString();
-
-    if (type == QLatin1String("auth_ok")) {
-        QVariantMap cmd;
-        cmd[QLatin1String("id")] = m_adminWsNextId++;
-        cmd[QLatin1String("type")] = QLatin1String("config_entries/list");
-        m_adminWs->sendText(QString::fromUtf8(Dash::jsonBody(cmd)));
+    const QVariantList entries = jda.load(reply).toList();
+    const QString entryId = Dash::findTodoListEntryId(entries, m_adminDeleteTitle);
+    qDebug() << "habb: delete title=" << m_adminDeleteTitle << "entryId=" << entryId;
+    if (entryId.isEmpty()) {
+        setTodoStatus(QLatin1String("delete failed: no config entry for ")
+                      + m_adminDeleteTitle);
         return;
     }
-    if (type != QLatin1String("result"))
-        return;
-    const int id = msg.value(QLatin1String("id")).toInt();
-    if (id == 1) {
-        if (!msg.value(QLatin1String("success")).toBool()) {
-            setTodoStatus(QLatin1String("delete failed: list not readable"));
-            m_adminWs->stop();
-            return;
-        }
-        const QString entryId = Dash::findTodoListEntryId(
-                    msg.value(QLatin1String("result")).toList(), m_adminDeleteTitle);
-        if (entryId.isEmpty()) {
-            setTodoStatus(QLatin1String("delete failed: no config entry for ")
-                          + m_adminDeleteTitle);
-            m_adminWs->stop();
-            return;
-        }
-        QVariantMap cmd;
-        cmd[QLatin1String("id")] = m_adminWsNextId++;
-        cmd[QLatin1String("type")] = QLatin1String("config_entries/remove");
-        cmd[QLatin1String("entry_id")] = entryId;
-        m_adminWs->sendText(QString::fromUtf8(Dash::jsonBody(cmd)));
-        return;
-    }
-    if (id == 2) {
-        if (msg.value(QLatin1String("success")).toBool()) {
-            setTodoStatus(QLatin1String("list deleted"));
-            refresh(); // states + todo lists drop the removed entity
-        } else {
-            setTodoStatus(QLatin1String("delete failed"));
-        }
-        m_adminWs->stop();
-        return;
-    }
+    m_api.del(QLatin1String("/api/config/config_entries/entry/") + entryId,
+              this, SLOT(onConfigEntryDeleted()), RequestTimeoutMs);
 }
 
-void HaClient::onAdminWsFailed(const QString &error)
+void HaClient::onConfigEntryDeleted()
 {
-    qDebug() << "habb: admin ws failed:" << error;
-    setTodoStatus(QLatin1String("delete failed: ") + error);
-}
-
-void HaClient::onAdminWsClosed()
-{
-    if (sender() == m_adminWs) {
-        m_adminWs->deleteLater();
-        m_adminWs = 0;
+    QNetworkReply *reply = qobject_cast<QNetworkReply *>(sender());
+    if (!reply)
+        return;
+    reply->deleteLater();
+    if (reply->error() == QNetworkReply::NoError) {
+        setTodoStatus(QLatin1String("list deleted"));
+        refresh(); // states + todo lists drop the removed entity
+    } else {
+        setTodoStatus(QLatin1String("delete failed"));
     }
 }
 
