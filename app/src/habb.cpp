@@ -177,6 +177,7 @@ void HaClient::setVerifyTls(bool on)
 // NavigationPane like the detail pages, so it gets the native "<" back.
 void HaClient::openSettings()
 {
+    qDebug() << "habb: openSettings called";
     Tab *tab = m_pane ? m_pane->activeTab() : 0;
     NavigationPane *nav = tab ? qobject_cast<NavigationPane *>(tab->content()) : 0;
     if (!nav) {
@@ -203,6 +204,7 @@ void HaClient::openSettings()
 // pages, so it gets the same native "<" back button (a Sheet has none).
 void HaClient::showAbout()
 {
+    qDebug() << "habb: showAbout called";
     Tab *tab = m_pane ? m_pane->activeTab() : 0;
     NavigationPane *nav = tab ? qobject_cast<NavigationPane *>(tab->content()) : 0;
     if (!nav) {
